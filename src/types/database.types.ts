@@ -260,6 +260,7 @@ export type Database = {
           meal_subtype: Database["public"]["Enums"]["meal_subtype"] | null
           name: string
           note: string | null
+          paid_at: string | null
           place_category: string | null
           place_google_id: string | null
           place_opening_hours: Json | null
@@ -267,6 +268,7 @@ export type Database = {
           place_rating: number | null
           place_user_ratings_total: number | null
           price_amount: number | null
+          price_basis: Database["public"]["Enums"]["price_basis"] | null
           price_currency: string | null
           start_address: string | null
           start_at: string | null
@@ -308,6 +310,7 @@ export type Database = {
           meal_subtype?: Database["public"]["Enums"]["meal_subtype"] | null
           name: string
           note?: string | null
+          paid_at?: string | null
           place_category?: string | null
           place_google_id?: string | null
           place_opening_hours?: Json | null
@@ -315,6 +318,7 @@ export type Database = {
           place_rating?: number | null
           place_user_ratings_total?: number | null
           price_amount?: number | null
+          price_basis?: Database["public"]["Enums"]["price_basis"] | null
           price_currency?: string | null
           start_address?: string | null
           start_at?: string | null
@@ -356,6 +360,7 @@ export type Database = {
           meal_subtype?: Database["public"]["Enums"]["meal_subtype"] | null
           name?: string
           note?: string | null
+          paid_at?: string | null
           place_category?: string | null
           place_google_id?: string | null
           place_opening_hours?: Json | null
@@ -363,6 +368,7 @@ export type Database = {
           place_rating?: number | null
           place_user_ratings_total?: number | null
           price_amount?: number | null
+          price_basis?: Database["public"]["Enums"]["price_basis"] | null
           price_currency?: string | null
           start_address?: string | null
           start_at?: string | null
@@ -810,6 +816,7 @@ export type Database = {
     Enums: {
       activity_subtype: "place" | "checklist"
       meal_subtype: "place" | "checklist"
+      price_basis: "per_person" | "group"
       reservation_status: "booked" | "to_book" | "decide_later"
       reservation_type: "stay" | "transport" | "activity" | "meal"
       stay_subtype: "hotel" | "camping" | "airbnb" | "ryokan" | "other"
@@ -946,6 +953,7 @@ export const Constants = {
     Enums: {
       activity_subtype: ["place", "checklist"],
       meal_subtype: ["place", "checklist"],
+      price_basis: ["per_person", "group"],
       reservation_status: ["booked", "to_book", "decide_later"],
       reservation_type: ["stay", "transport", "activity", "meal"],
       stay_subtype: ["hotel", "camping", "airbnb", "ryokan", "other"],
