@@ -88,7 +88,9 @@ test('a saved point-to-point Transport is editable from the detail screen', asyn
 
     await startTime.fill('08:30')
     await endTime.fill('11:45')
-    await page.getByLabel('Price').fill('12000')
+    // TABI-265: getByRole pins this to the number input, not the "Price applies to" <select>
+    // (both labels now contain the substring "Price").
+    await page.getByRole('spinbutton', { name: /^Price/ }).fill('12000')
     await page.getByRole('button', { name: 'Save' }).click()
     await expect(page.getByText('Saved')).toBeVisible()
 

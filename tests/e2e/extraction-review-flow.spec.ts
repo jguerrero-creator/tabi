@@ -79,7 +79,9 @@ test('pasted confirmation text is extracted, shown for review, and saved as a re
     await expect(page.getByLabel('Start time')).toHaveValue('15:00')
     await expect(page.getByLabel('End date')).toHaveValue('2026-08-13')
     await expect(page.getByLabel('End time')).toHaveValue('11:00')
-    await expect(page.getByLabel('Price')).toHaveValue('450')
+    // TABI-265: getByRole pins this to the number input, not the "Price applies to" <select>
+    // (both labels now contain the substring "Price").
+    await expect(page.getByRole('spinbutton', { name: /^Price/ })).toHaveValue('450')
     await expect(page.getByLabel('Confirmation number')).toHaveValue('ABC123')
 
     // Correct one extracted field, as the ticket's spec requires the user be able to.

@@ -1,5 +1,12 @@
 import type { TravelMode } from './travelTime'
-import type { ReservationStatus, ReservationType } from '../types/reservation'
+import type { PriceBasis, ReservationStatus, ReservationType } from '../types/reservation'
+
+// TABI-265/268: the price field's own label states its basis ("Price, per person" /
+// "Price, for everyone") — shared by both AddReservationModal and ReservationDetailScreen
+// so the wording can't drift between the two forms.
+function priceLabelForBasis(basis: PriceBasis): string {
+  return basis === 'group' ? 'Price, for everyone' : 'Price, per person'
+}
 
 const travelModeVerb: Record<TravelMode, string> = {
   WALK: 'walk',
@@ -214,7 +221,12 @@ export const strings = {
     deleteConfirm: 'Delete this reservation? This cannot be undone.',
     notesLabel: 'Notes',
     notesPlaceholder: 'Add a note…',
-    priceLabel: 'Price',
+    priceLabel: priceLabelForBasis,
+    priceBasisSelectorLabel: 'Price applies to',
+    priceBasisPerPersonOption: 'Per person',
+    priceBasisGroupOption: 'For everyone',
+    priceBasisDefaultSuffix: (basisLabel: string) => `${basisLabel} (default)`,
+    paidToggleLabel: 'Paid',
     confirmationNumberLabel: 'Confirmation number',
     confirmationNumberPlaceholder: 'e.g. ABC123',
     currencyLabel: 'Currency',
@@ -469,6 +481,11 @@ export const strings = {
     emptyTitle: 'No prices entered yet',
     emptyBody: 'Add a price to your reservations, or add a manual category, to see your budget here.',
     totalLabel: 'Total entered so far',
+    // TABI-268: the three headline figures always add up (total = paidSoFar + remainingToPay).
+    paidSoFarLabel: 'Paid so far',
+    remainingToPayLabel: 'Remaining to pay',
+    remainingPerPersonAmount: (amount: string) => `${amount} remaining/person`,
+    paidMark: 'Paid',
     byCategoryLabel: 'By category',
     itemCount: (count: number) => `${count} ${count === 1 ? 'item' : 'items'}`,
     partialHint: (priced: number, total: number) => `${priced} of ${total} reservations have a price entered`,
@@ -605,7 +622,12 @@ export const strings = {
     parkingYes: 'Yes',
     parkingNo: 'No',
     checkInDeadlineLabel: 'Check-in deadline',
-    priceLabel: 'Price',
+    priceLabel: priceLabelForBasis,
+    priceBasisSelectorLabel: 'Price applies to',
+    priceBasisPerPersonOption: 'Per person',
+    priceBasisGroupOption: 'For everyone',
+    priceBasisDefaultSuffix: (basisLabel: string) => `${basisLabel} (default)`,
+    paidToggleLabel: 'Paid',
     confirmationNumberLabel: 'Confirmation number',
     confirmationNumberPlaceholder: 'e.g. ABC123',
     notesLabel: 'Notes',

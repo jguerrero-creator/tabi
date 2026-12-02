@@ -52,7 +52,10 @@ test('a reservation can be created from the Stay menu via the Add Reservation fo
     await page.getByRole('button', { name: 'Enter checkout date manually' }).click()
     await page.getByLabel('End date').fill('2026-09-12')
     await page.getByLabel('End time').fill('11:00')
-    await page.getByLabel('Price').fill('250')
+    // TABI-265: the Price field's own label now states its basis ("Price, per person" /
+    // "Price, for everyone"), and "Price applies to" also contains the substring "Price" —
+    // getByRole pins this to the number input specifically, not the basis <select>.
+    await page.getByRole('spinbutton', { name: /^Price/ }).fill('250')
     await page.getByLabel('Notes').fill('Booked via e2e verification')
     await page.getByRole('radio', { name: 'Booked' }).click()
 

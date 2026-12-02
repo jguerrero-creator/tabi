@@ -30,6 +30,7 @@ import type {
   ActivitySubtype,
   MealSubtype,
   NewReservation,
+  PriceBasis,
   Reservation,
   ReservationStatus,
   ReservationType,
@@ -38,6 +39,7 @@ import type {
   TransportSubtype,
 } from '../../types/reservation'
 import { addDays, computeAccommodationGaps } from '../stay/computeAccommodationGaps'
+import { defaultPriceBasisForType } from '../budget/computeBudgetSummary'
 import { useTrip } from '../trips/useTrip'
 import { useTripDayLocations } from '../trips/useTripDayLocations'
 import { useTripReservations } from '../trips/useTripReservations'
@@ -260,6 +262,13 @@ export function AddReservationModal({
   const [durationMinutes, setDurationMinutes] = useState('')
   // TABI-203: default the price to 0 rather than leaving it blank — still freely editable.
   const [priceAmount, setPriceAmount] = useState(() => (initialPriceAmount != null ? String(initialPriceAmount) : '0'))
+  // TABI-265: null means "use the type's own default" (defaultPriceBasisForType), exactly the
+  // DB's own NULL convention — stays null until the user explicitly picks a basis, so the
+  // selector can keep tracking the type's default as `mainType` changes without an extra effect.
+  const [priceBasis, setPriceBasis] = useState<PriceBasis | null>(null)
+  // TABI-268: hidden for to_book (see the render below) — never shown for a reservation that
+  // isn't actually booked yet, so this never needs to default to true at creation time.
+  const [paid, setPaid] = useState(false)
   const [confirmationNumber, setConfirmationNumber] = useState(initialConfirmationNumber ?? '')
   const [note, setNote] = useState(initialNote ?? '')
   const [geocoding, setGeocoding] = useState(false)
@@ -300,10 +309,18 @@ export function AddReservationModal({
   // Shared helper (Step 4a) rather than `mainType === 'activity' && activitySubtype ===
   // 'checklist'` — identical result for Activity, also true for a checklist Meal.
   const isChecklist = isChecklistReservation({ type: mainType, activity_subtype: activitySubtype, meal_subtype: mealSubtype })
+  // TABI-268: the status actually being saved (see the `status:` field in the submit payload
+  // below) — StatusPicker is hidden for checklist items, so the raw `status` state never
+  // reflects their always-fixed 'decide_later', and the Paid toggle's visibility must match
+  // what's actually saved, not the (unused, for checklist) picker state.
+  const resolvedStatus = isChecklist ? 'decide_later' : status
   const option = {
     dbType: mainType,
     ...fieldRequirementsByType[mainType]({ transportSubtype }),
   }
+  // TABI-265: tracks the type's own default live as mainType changes, until priceBasis is
+  // explicitly set (see the state declaration above).
+  const effectivePriceBasis = priceBasis ?? defaultPriceBasisForType(option.dbType)
   // TABI-122: point-to-point transport has no free-text name — it's derived from the route.
   const isAutoNamedTransport = isPointToPoint
 
@@ -673,6 +690,12 @@ export function AddReservationModal({
       price_amount: priceAmount.trim() === '' ? null : Number(priceAmount),
       // TABI-16: no currency selector here — currency is always inherited from the trip.
       price_currency: priceAmount.trim() === '' ? null : (trip?.currency ?? null),
+      // TABI-265: stays null (the type's own default) unless the selector was explicitly touched.
+      price_basis: priceBasis,
+      // TABI-268: hidden (and therefore always untouched) for to_book, same as the Detail
+      // screen's own gating below the price row — there's no pre-existing paid_at to preserve
+      // here since this is a brand-new reservation.
+      paid_at: resolvedStatus === 'to_book' ? null : paid ? new Date().toISOString() : null,
       start_at: startAt,
       end_at: endAt,
       start_time_is_default: startTimeDefaulted,
@@ -1150,18 +1173,53 @@ export function AddReservationModal({
         )}
 
         {/* TABI-16: no currency selector here — currency is always inherited from the trip. */}
-        <Field label={strings.addReservation.priceLabel}>
-          <div className="flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 focus-within:border-teal-600">
+        <div className="flex gap-3">
+          <Field label={strings.addReservation.priceLabel(effectivePriceBasis)} className="flex-1">
+            <div className="flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 focus-within:border-teal-600">
+              <input
+                type="number"
+                step="0.01"
+                value={priceAmount}
+                onChange={(event) => setPriceAmount(event.target.value)}
+                className="w-full text-sm focus:outline-none"
+              />
+              {trip?.currency && <span className="shrink-0 text-sm text-slate-500">{trip.currency}</span>}
+            </div>
+          </Field>
+          {/* TABI-265: a plain <select>, not a radiogroup — Field's label-wrapping only
+              handles native form controls, see the label-wrapping gotcha. */}
+          <Field label={strings.addReservation.priceBasisSelectorLabel} className="w-40">
+            <select
+              value={effectivePriceBasis}
+              onChange={(event) => setPriceBasis(event.target.value as PriceBasis)}
+              className="w-full rounded-lg border border-slate-300 px-2 py-2 text-sm focus:border-teal-600 focus:outline-none"
+            >
+              <option value="per_person">
+                {priceBasis === null && effectivePriceBasis === 'per_person'
+                  ? strings.addReservation.priceBasisDefaultSuffix(strings.addReservation.priceBasisPerPersonOption)
+                  : strings.addReservation.priceBasisPerPersonOption}
+              </option>
+              <option value="group">
+                {priceBasis === null && effectivePriceBasis === 'group'
+                  ? strings.addReservation.priceBasisDefaultSuffix(strings.addReservation.priceBasisGroupOption)
+                  : strings.addReservation.priceBasisGroupOption}
+              </option>
+            </select>
+          </Field>
+        </div>
+
+        {/* TABI-268: hidden for to_book — a reservation not yet booked can't be paid. */}
+        {resolvedStatus !== 'to_book' && (
+          <label className="flex items-center gap-2 text-sm text-slate-700">
             <input
-              type="number"
-              step="0.01"
-              value={priceAmount}
-              onChange={(event) => setPriceAmount(event.target.value)}
-              className="w-full text-sm focus:outline-none"
+              type="checkbox"
+              checked={paid}
+              onChange={(event) => setPaid(event.target.checked)}
+              className="h-4 w-4 accent-teal-600"
             />
-            {trip?.currency && <span className="shrink-0 text-sm text-slate-500">{trip.currency}</span>}
-          </div>
-        </Field>
+            {strings.addReservation.paidToggleLabel}
+          </label>
+        )}
 
         <Field label={strings.addReservation.confirmationNumberLabel}>
           <input

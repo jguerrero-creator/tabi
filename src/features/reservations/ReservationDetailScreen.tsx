@@ -33,9 +33,18 @@ import type { RegularOpeningHours } from '../../lib/placeOpeningHours'
 import { placePhotoUrl } from '../../lib/placesSearch'
 import { strings } from '../../lib/strings'
 import { showSavedToast } from '../../lib/toast'
-import type { ActivitySubtype, MealSubtype, Reservation, ReservationStatus, ReservationType, TransportMode } from '../../types/reservation'
+import type {
+  ActivitySubtype,
+  MealSubtype,
+  PriceBasis,
+  Reservation,
+  ReservationStatus,
+  ReservationType,
+  TransportMode,
+} from '../../types/reservation'
 import type { ChecklistItem } from '../../types/checklistItem'
 import { addDays, nightsBetween } from '../stay/computeAccommodationGaps'
+import { defaultPriceBasisForType } from '../budget/computeBudgetSummary'
 import { useTrip } from '../trips/useTrip'
 import { checkClosedAtPlannedTime, WEEKDAY_NAMES } from './closedOnDay'
 import { transportRouteName } from './transportRouteName'
@@ -192,6 +201,15 @@ function ReservationDetailBody({ reservation, onBack, onUpdate, onDelete }: Rese
   const [name, setName] = useState(reservation.name)
   const [note, setNote] = useState(reservation.note ?? '')
   const [priceAmount, setPriceAmount] = useState(reservation.price_amount?.toString() ?? '')
+  // TABI-265: starts at whatever's actually stored (often null — the type's own default, see
+  // resolvePriceBasis below) and only becomes explicit once the selector is touched.
+  const [priceBasis, setPriceBasis] = useState<PriceBasis | null>(reservation.price_basis)
+  // TABI-268: hidden for to_book (see the render below, gated on the live reservation.status --
+  // status changes autosave immediately via handleStatusChange, so there's no separate local
+  // status state to read here). Initialized straight from paid_at, not isReservationPaid: this
+  // control only ever renders when status isn't to_book, so the status half of that check is
+  // already guaranteed true whenever it matters.
+  const [paid, setPaid] = useState(reservation.paid_at != null)
   const [confirmationNumber, setConfirmationNumber] = useState(reservation.confirmation_number ?? '')
   const [parkingIncluded, setParkingIncluded] = useState<boolean | null>(reservation.stay_parking_included)
   const [transportMode, setTransportMode] = useState<TransportMode | null>(reservation.transport_mode)
@@ -274,6 +292,8 @@ function ReservationDetailBody({ reservation, onBack, onUpdate, onDelete }: Rese
   // identical to this line's old `reservation.type === 'activity' && activity_subtype ===
   // 'checklist'` for every existing type, since Meal can't exist here yet either way.
   const isChecklist = isChecklistReservation(reservation)
+  // TABI-265: tracks the type's own default until priceBasis is explicitly set.
+  const effectivePriceBasis = priceBasis ?? defaultPriceBasisForType(reservation.type)
   // Single useChecklistItems instance for this whole screen — called unconditionally (Rules of
   // Hooks; harmless no-op query for non-Activity types) so both the picker below and
   // ChecklistItemsSection share one source of truth instead of drifting out of sync.
@@ -709,6 +729,16 @@ function ReservationDetailBody({ reservation, onBack, onUpdate, onDelete }: Rese
       // currency, which the Budget total (TABI-55) can't attribute to the trip's currency.
       price_currency:
         priceAmount.trim() === '' ? null : (reservation.price_currency ?? trip?.currency ?? null),
+      // TABI-265: stays whatever it already was (often null, the type's own default) unless
+      // the selector was touched.
+      price_basis: priceBasis,
+      // TABI-268: status changes autosave immediately (handleStatusChange) and aren't part of
+      // this patch — reservation.status is always the live value. While it's to_book, the Paid
+      // toggle is hidden (see the render below), so paid_at is preserved untouched rather than
+      // silently cleared; otherwise it follows the toggle, keeping the original timestamp if it
+      // was already paid.
+      paid_at:
+        reservation.status === 'to_book' ? reservation.paid_at : paid ? (reservation.paid_at ?? new Date().toISOString()) : null,
       ...(reservation.type === 'stay'
         ? {
             stay_parking_included: parkingIncluded,
@@ -1212,7 +1242,7 @@ function ReservationDetailBody({ reservation, onBack, onUpdate, onDelete }: Rese
               </div>
             )}
             <div className="flex gap-3">
-              <Field label={strings.reservationDetail.priceLabel} className="flex-1">
+              <Field label={strings.reservationDetail.priceLabel(effectivePriceBasis)} className="flex-1">
                 <input
                   type="number"
                   step="0.01"
@@ -1228,6 +1258,40 @@ function ReservationDetailBody({ reservation, onBack, onUpdate, onDelete }: Rese
                   className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm uppercase text-slate-500"
                 />
               </Field>
+            </div>
+            <div className="flex items-end gap-3">
+              {/* TABI-265: a plain <select>, not a radiogroup — Field's label-wrapping only
+                  handles native form controls, see the label-wrapping gotcha. */}
+              <Field label={strings.reservationDetail.priceBasisSelectorLabel} className="flex-1">
+                <select
+                  value={effectivePriceBasis}
+                  onChange={(e) => setPriceBasis(e.target.value as PriceBasis)}
+                  className="w-full rounded-lg border border-slate-300 px-2 py-2 text-sm focus:border-teal-600 focus:outline-none"
+                >
+                  <option value="per_person">
+                    {priceBasis === null && effectivePriceBasis === 'per_person'
+                      ? strings.reservationDetail.priceBasisDefaultSuffix(strings.reservationDetail.priceBasisPerPersonOption)
+                      : strings.reservationDetail.priceBasisPerPersonOption}
+                  </option>
+                  <option value="group">
+                    {priceBasis === null && effectivePriceBasis === 'group'
+                      ? strings.reservationDetail.priceBasisDefaultSuffix(strings.reservationDetail.priceBasisGroupOption)
+                      : strings.reservationDetail.priceBasisGroupOption}
+                  </option>
+                </select>
+              </Field>
+              {/* TABI-268: hidden for to_book — a reservation not yet booked can't be paid. */}
+              {reservation.status !== 'to_book' && (
+                <label className="flex items-center gap-2 pb-2 text-sm text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={paid}
+                    onChange={(e) => setPaid(e.target.checked)}
+                    className="h-4 w-4 accent-teal-600"
+                  />
+                  {strings.reservationDetail.paidToggleLabel}
+                </label>
+              )}
             </div>
             <Field label={strings.reservationDetail.confirmationNumberLabel}>
               <input

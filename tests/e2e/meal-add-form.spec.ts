@@ -90,7 +90,9 @@ test('create a place Meal (date/time/duration/price) and a checklist Meal (no st
     await page.getByLabel('Start time').fill('12:30')
     await page.getByLabel('Hours').fill('1')
     await page.getByLabel('Minutes').fill('30')
-    await page.getByLabel('Price').fill('45')
+    // TABI-265: getByRole pins this to the number input, not the "Price applies to" <select>
+    // (both labels now contain the substring "Price").
+    await page.getByRole('spinbutton', { name: /^Price/ }).fill('45')
     await page.screenshot({
       path: '/private/tmp/claude-501/-Users-julianguerrero-Documents-Tabi/ebcfc314-3f60-499b-b4ac-8b033fa8e9bd/scratchpad/screenshots/meal-add-form-place-1440.png',
     })

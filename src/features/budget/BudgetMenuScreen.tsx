@@ -172,7 +172,11 @@ export function BudgetMenuScreen() {
                 <p className="text-xs font-medium uppercase tracking-wide text-teal-100">
                   {strings.budgetMenu.totalLabel}
                 </p>
-                <p className="mt-1 text-3xl font-semibold">{formatCurrency(summary.total, currency)}</p>
+                {/* TABI-268: "Remaining to pay" below is often the same figure (nothing paid
+                    yet) — data-testid lets tests target the headline total unambiguously. */}
+                <p data-testid="budget-total-amount" className="mt-1 text-3xl font-semibold">
+                  {formatCurrency(summary.total, currency)}
+                </p>
                 {summary.totalPerPerson != null && (
                   <p className="mt-0.5 text-sm text-teal-100">
                     {strings.budgetMenu.perPersonAmount(formatCurrency(summary.totalPerPerson, currency))}
@@ -186,6 +190,23 @@ export function BudgetMenuScreen() {
                     {strings.budgetMenu.partialHint(summary.pricedCount, summary.count)}
                   </p>
                 )}
+                {/* TABI-268: total = paidSoFar + remainingToPay, always — shown as soon as the
+                    total card itself is, same as totalPerPerson above. */}
+                <div className="mt-3 space-y-1 border-t border-teal-600/60 pt-3">
+                  <div className="flex items-center justify-between text-sm text-teal-100">
+                    <span>{strings.budgetMenu.paidSoFarLabel}</span>
+                    <span className="font-medium text-white">{formatCurrency(summary.paidSoFar, currency)}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-sm text-teal-100">
+                    <span>{strings.budgetMenu.remainingToPayLabel}</span>
+                    <span className="font-medium text-white">{formatCurrency(summary.remainingToPay, currency)}</span>
+                  </div>
+                  {summary.remainingPerPerson != null && (
+                    <p className="text-xs text-teal-100">
+                      {strings.budgetMenu.remainingPerPersonAmount(formatCurrency(summary.remainingPerPerson, currency))}
+                    </p>
+                  )}
+                </div>
               </section>
             )}
 

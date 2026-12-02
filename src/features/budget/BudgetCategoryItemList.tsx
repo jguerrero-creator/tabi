@@ -5,7 +5,7 @@ import { groupByDate } from '../../components/menu/groupByDate'
 import { formatCurrency } from '../../lib/currency'
 import { strings } from '../../lib/strings'
 import type { Reservation, ReservationType } from '../../types/reservation'
-import { resolvePriceBasis } from './computeBudgetSummary'
+import { isReservationPaid, resolvePriceBasis } from './computeBudgetSummary'
 
 interface BudgetCategoryItemListProps {
   /** 'other' (Step 6: a future type not in categoryOrder) is never divided by traveler count — there's no known division rule for a type Budget hasn't been updated for. */
@@ -37,14 +37,27 @@ export function BudgetCategoryItemList({ type, reservations, currency, travelerC
     const amount = formatCurrency(reservation.price_amount, reservation.price_currency ?? currency)
     // 'other' (Step 6: a future type Budget hasn't caught up to) has no known basis to resolve.
     const basis = type === 'other' ? 'per_person' : resolvePriceBasis(reservation)
+    // TABI-268: a small "Paid" mark next to the amount — hidden for to_book, same rule as the
+    // Add/Detail forms' own Paid toggle (isReservationPaid already excludes to_book).
+    const paidMark = isReservationPaid(reservation) ? (
+      <span className="ml-1 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700">
+        {strings.budgetMenu.paidMark}
+      </span>
+    ) : null
     if (basis !== 'group' || travelerCount <= 1) {
-      return <span className="text-sm font-semibold text-slate-900">{amount}</span>
+      return (
+        <span className="text-sm font-semibold text-slate-900">
+          {amount}
+          {paidMark}
+        </span>
+      )
     }
     const perPerson = formatCurrency(reservation.price_amount / travelerCount, reservation.price_currency ?? currency)
     return (
       <span className="text-sm font-semibold text-slate-900">
         {amount}
         <span className="ml-1 font-normal text-slate-500">· {strings.budgetMenu.perPersonAmount(perPerson)}</span>
+        {paidMark}
       </span>
     )
   }

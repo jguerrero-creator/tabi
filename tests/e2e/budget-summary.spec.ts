@@ -76,7 +76,9 @@ test('budget screen sums prices by category and flags partially-priced trips', a
 
     await expect(page.getByRole('heading', { name: 'Budget' })).toBeVisible()
     await expect(page.getByText('Total entered so far')).toBeVisible()
-    await expect(page.getByText('$200.00')).toBeVisible()
+    // TABI-268: "Remaining to pay" shows the same figure whenever nothing's paid yet (every
+    // trip here) — data-testid pins this to the headline total specifically.
+    await expect(page.getByTestId('budget-total-amount')).toHaveText('$200.00')
     await expect(page.getByText('2 of 3 reservations have a price entered')).toBeVisible()
 
     await expect(page.getByText('By category')).toBeVisible()
@@ -173,12 +175,20 @@ test('budget screen folds the souvenirs checklist into the grand total as its ow
     await expect(souvenirsToggle).toHaveAttribute('aria-expanded', 'true')
 
     // The checklist renders inline — same checkboxes/name/amount as the standalone screen.
-    await expect(page.getByText(`Matcha ${runId}`)).toBeVisible()
-    await expect(page.getByText(`Keychain ${runId}`)).toBeVisible()
-    await expect(page.getByText(`Undecided gift ${runId}`)).toBeVisible()
-    await expect(page.getByText('$20.00')).toBeVisible()
-    await expect(page.getByText('$10.00')).toBeVisible()
-    await expect(page.getByText('No amount entered')).toBeVisible()
+    // Scoped to the named checklist <ul> specifically — the surrounding category <li>
+    // contains the whole expanded block (summary + checklist) and also matches role=listitem.
+    // TABI-268: Keychain is checked (counts as paid), so "Remaining to pay" above is $20.00
+    // too (30 total − 10 paid), the same figure as Matcha's own amount.
+    const checklist = page.getByRole('list', { name: 'Souvenirs checklist' })
+    const matchaRow = checklist.getByRole('listitem').filter({ hasText: `Matcha ${runId}` })
+    const keychainRow = checklist.getByRole('listitem').filter({ hasText: `Keychain ${runId}` })
+    const giftRow = checklist.getByRole('listitem').filter({ hasText: `Undecided gift ${runId}` })
+    await expect(matchaRow).toBeVisible()
+    await expect(keychainRow).toBeVisible()
+    await expect(giftRow).toBeVisible()
+    await expect(matchaRow.getByText('$20.00')).toBeVisible()
+    await expect(keychainRow.getByText('$10.00')).toBeVisible()
+    await expect(giftRow.getByText('No amount entered')).toBeVisible()
     await page.screenshot({
       path: '/private/tmp/claude-501/-Users-julianguerrero-Documents-Tabi/ebcfc314-3f60-499b-b4ac-8b033fa8e9bd/scratchpad/screenshots/souvenirs-budget-expanded-desktop.png',
       fullPage: true,
@@ -196,24 +206,23 @@ test('budget screen folds the souvenirs checklist into the grand total as its ow
     // row to open the shared inline-edit form, same as every other compact
     // row in the app) — no separate detail screen — and the Budget total
     // recomputes immediately from local React state, no reload needed.
-    const checklist = page.getByRole('list', { name: 'Souvenirs checklist' })
-    const matchaRow = checklist.getByRole('listitem').filter({ hasText: `Matcha ${runId}` })
-    const keychainRow = checklist.getByRole('listitem').filter({ hasText: `Keychain ${runId}` })
-    const giftRow = checklist.getByRole('listitem').filter({ hasText: `Undecided gift ${runId}` })
+    // (checklist/matchaRow/keychainRow/giftRow already declared above.)
 
     // Change an amount (10 -> 25) and see the total move: 20 + 25 + 0 = 45.
     await keychainRow.getByRole('button', { name: 'Edit' }).click()
     await page.getByPlaceholder('Amount (optional)').fill('25')
     await page.getByRole('button', { name: 'Save' }).click()
     await expect(keychainRow.getByText('$25.00')).toBeVisible()
-    await expect(totalBanner.getByText('$45.00')).toBeVisible()
+    await expect(page.getByTestId('budget-total-amount')).toHaveText('$45.00')
 
     // Clear an amount and see it count for nothing, not as 0: 20 + 0 + 0 = 20.
     await matchaRow.getByRole('button', { name: 'Edit' }).click()
     await page.getByPlaceholder('Amount (optional)').fill('')
     await page.getByRole('button', { name: 'Save' }).click()
     await expect(matchaRow.getByText('No amount entered')).toBeVisible()
-    await expect(totalBanner.getByText('$25.00')).toBeVisible()
+    // TABI-268: the checked Keychain (now 25) makes "Paid so far" the same $25.00 as the
+    // headline total — data-testid pins this to the headline specifically.
+    await expect(page.getByTestId('budget-total-amount')).toHaveText('$25.00')
 
     // Reject a negative amount: inline error, nothing saved, total unchanged.
     await keychainRow.getByRole('button', { name: 'Edit' }).click()
@@ -221,14 +230,14 @@ test('budget screen folds the souvenirs checklist into the grand total as its ow
     await page.getByRole('button', { name: 'Save' }).click()
     await expect(page.getByText('Amount must be 0 or more.')).toBeVisible()
     await page.getByRole('button', { name: 'Cancel' }).click()
-    await expect(totalBanner.getByText('$25.00')).toBeVisible()
+    await expect(page.getByTestId('budget-total-amount')).toHaveText('$25.00')
 
     // Set a recipient and see it has no effect on the total.
     await giftRow.getByRole('button', { name: 'Edit' }).click()
     await page.getByPlaceholder('For whom? (optional)').fill('Maman')
     await page.getByRole('button', { name: 'Save' }).click()
     await expect(giftRow.getByText('For Maman')).toBeVisible()
-    await expect(totalBanner.getByText('$25.00')).toBeVisible()
+    await expect(page.getByTestId('budget-total-amount')).toHaveText('$25.00')
 
     // Reload and see the recipient persist.
     await page.reload()
@@ -380,8 +389,9 @@ test('budget screen includes a priced place Meal and an unpriced checklist Meal 
     // 150 (stay) + 40 (priced place meal) = 190; the unpriced checklist meal
     // contributes $0 but still counts in the reservation total (3) and the "N of M
     // have a price" counter (2 of 3 — not the pre-fix "0 of 1"/undercounted shape).
-    const totalBanner = page.locator('section').filter({ hasText: 'Total entered so far' })
-    await expect(totalBanner.getByText('$190.00')).toBeVisible()
+    // TABI-268: "Remaining to pay" is the same $190.00 since nothing's paid yet —
+    // data-testid pins this to the headline total specifically.
+    await expect(page.getByTestId('budget-total-amount')).toHaveText('$190.00')
     await expect(page.getByText('2 of 3 reservations have a price entered')).toBeVisible()
 
     const mealsRow = page.getByRole('listitem').filter({ hasText: 'Meal' })

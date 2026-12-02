@@ -57,16 +57,20 @@ export interface BudgetSummary {
 
 const categoryOrder: ReservationType[] = ['stay', 'transport', 'activity', 'meal']
 
+/** A reservation type's own default basis when price_basis is NULL — stay: group (a shared room), everything else: per_person (assumed already entered per person). Exported so the Add/Detail forms can show this default before price_basis is set, without needing a full reservation object. */
+export function defaultPriceBasisForType(type: ReservationType): PriceBasis {
+  return type === 'stay' ? 'group' : 'per_person'
+}
+
 /**
  * TABI-265: the ONE place that resolves whether a reservation's price is shared
  * (divided by traveler count) or already entered per person. A NULL price_basis
- * falls back to the reservation's own type default — stay: group (a shared
- * room), everything else: per_person (assumed already entered per person) —
- * exactly the rule isDividedByTravelerCount used to hardcode by type alone.
+ * falls back to the reservation's own type default (see defaultPriceBasisForType)
+ * — exactly the rule isDividedByTravelerCount used to hardcode by type alone.
  * Every other function in this file reads this instead of checking `type` directly.
  */
 export function resolvePriceBasis(reservation: Pick<Reservation, 'type' | 'price_basis'>): PriceBasis {
-  return reservation.price_basis ?? (reservation.type === 'stay' ? 'group' : 'per_person')
+  return reservation.price_basis ?? defaultPriceBasisForType(reservation.type)
 }
 
 /**
