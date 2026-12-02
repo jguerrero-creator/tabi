@@ -1187,24 +1187,22 @@ export function AddReservationModal({
             </div>
           </Field>
           {/* TABI-265: a plain <select>, not a radiogroup — Field's label-wrapping only
-              handles native form controls, see the label-wrapping gotcha. */}
+              handles native form controls, see the label-wrapping gotcha. Bug "Le menu
+              Price applies to coupe son texte" (02/12): the default used to be spelled out
+              inside the option label itself, which clipped at every width — option text
+              stays short and fixed; the default is a separate hint line below instead. */}
           <Field label={strings.addReservation.priceBasisSelectorLabel} className="w-40">
             <select
               value={effectivePriceBasis}
               onChange={(event) => setPriceBasis(event.target.value as PriceBasis)}
               className="w-full rounded-lg border border-slate-300 px-2 py-2 text-sm focus:border-teal-600 focus:outline-none"
             >
-              <option value="per_person">
-                {priceBasis === null && effectivePriceBasis === 'per_person'
-                  ? strings.addReservation.priceBasisDefaultSuffix(strings.addReservation.priceBasisPerPersonOption)
-                  : strings.addReservation.priceBasisPerPersonOption}
-              </option>
-              <option value="group">
-                {priceBasis === null && effectivePriceBasis === 'group'
-                  ? strings.addReservation.priceBasisDefaultSuffix(strings.addReservation.priceBasisGroupOption)
-                  : strings.addReservation.priceBasisGroupOption}
-              </option>
+              <option value="per_person">{strings.addReservation.priceBasisPerPersonOption}</option>
+              <option value="group">{strings.addReservation.priceBasisGroupOption}</option>
             </select>
+            {priceBasis === null && (
+              <p className="mt-1 text-xs text-slate-500">{strings.addReservation.priceBasisDefaultHint}</p>
+            )}
           </Field>
         </div>
 

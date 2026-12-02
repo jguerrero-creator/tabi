@@ -225,7 +225,11 @@ export const strings = {
     priceBasisSelectorLabel: 'Price applies to',
     priceBasisPerPersonOption: 'Per person',
     priceBasisGroupOption: 'For everyone',
-    priceBasisDefaultSuffix: (basisLabel: string) => `${basisLabel} (default)`,
+    // Bug "Le menu Price applies to coupe son texte" (02/12): the default used to be
+    // spelled out inside the option label itself ("For everyone (default)"), which the
+    // <select> clipped at every width. Shown instead as a short helper line under the
+    // field, only while price_basis is still NULL (the type's own default, untouched).
+    priceBasisDefaultHint: 'Default for this type',
     paidToggleLabel: 'Paid',
     confirmationNumberLabel: 'Confirmation number',
     confirmationNumberPlaceholder: 'e.g. ABC123',
@@ -626,7 +630,7 @@ export const strings = {
     priceBasisSelectorLabel: 'Price applies to',
     priceBasisPerPersonOption: 'Per person',
     priceBasisGroupOption: 'For everyone',
-    priceBasisDefaultSuffix: (basisLabel: string) => `${basisLabel} (default)`,
+    priceBasisDefaultHint: 'Default for this type',
     paidToggleLabel: 'Paid',
     confirmationNumberLabel: 'Confirmation number',
     confirmationNumberPlaceholder: 'e.g. ABC123',

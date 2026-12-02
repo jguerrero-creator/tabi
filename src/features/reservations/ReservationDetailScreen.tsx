@@ -1261,24 +1261,22 @@ function ReservationDetailBody({ reservation, onBack, onUpdate, onDelete }: Rese
             </div>
             <div className="flex items-end gap-3">
               {/* TABI-265: a plain <select>, not a radiogroup — Field's label-wrapping only
-                  handles native form controls, see the label-wrapping gotcha. */}
+                  handles native form controls, see the label-wrapping gotcha. Bug "Le menu
+                  Price applies to coupe son texte" (02/12): the default used to be spelled
+                  out inside the option label itself, which clipped at every width — option
+                  text stays short and fixed; the default is a separate hint line below. */}
               <Field label={strings.reservationDetail.priceBasisSelectorLabel} className="flex-1">
                 <select
                   value={effectivePriceBasis}
                   onChange={(e) => setPriceBasis(e.target.value as PriceBasis)}
                   className="w-full rounded-lg border border-slate-300 px-2 py-2 text-sm focus:border-teal-600 focus:outline-none"
                 >
-                  <option value="per_person">
-                    {priceBasis === null && effectivePriceBasis === 'per_person'
-                      ? strings.reservationDetail.priceBasisDefaultSuffix(strings.reservationDetail.priceBasisPerPersonOption)
-                      : strings.reservationDetail.priceBasisPerPersonOption}
-                  </option>
-                  <option value="group">
-                    {priceBasis === null && effectivePriceBasis === 'group'
-                      ? strings.reservationDetail.priceBasisDefaultSuffix(strings.reservationDetail.priceBasisGroupOption)
-                      : strings.reservationDetail.priceBasisGroupOption}
-                  </option>
+                  <option value="per_person">{strings.reservationDetail.priceBasisPerPersonOption}</option>
+                  <option value="group">{strings.reservationDetail.priceBasisGroupOption}</option>
                 </select>
+                {priceBasis === null && (
+                  <p className="mt-1 text-xs text-slate-500">{strings.reservationDetail.priceBasisDefaultHint}</p>
+                )}
               </Field>
               {/* TABI-268: hidden for to_book — a reservation not yet booked can't be paid. */}
               {reservation.status !== 'to_book' && (
