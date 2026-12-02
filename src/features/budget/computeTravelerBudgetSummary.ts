@@ -1,7 +1,8 @@
 import { currencyMinorUnitStep } from '../../lib/currency'
+import type { Reservation } from '../../types/reservation'
 import type { SouvenirItem } from '../../types/souvenirItem'
 import type { TripTraveler } from '../../types/tripTraveler'
-import { isDividedByTravelerCount, type BudgetSummary } from './computeBudgetSummary'
+import { resolvePriceBasis } from './computeBudgetSummary'
 
 export interface TravelerBudgetTotal {
   travelerId: string
@@ -10,28 +11,35 @@ export interface TravelerBudgetTotal {
 }
 
 /**
- * TABI-263 Steps C+B'. Per-traveler totals — only meaningful with 2+ NAMED
- * travelers (fewer than that, this returns null and nothing in Budget changes
- * from today's output, by design: the "no change" guarantee).
+ * TABI-263 Steps C+B', restructured for TABI-265 (per-reservation price_basis,
+ * not a per-category rule) — only meaningful with 2+ NAMED travelers (fewer than
+ * that, this returns null and nothing in Budget changes from today's output, by
+ * design: the "no change" guarantee).
  *
- * For every named traveler: total = their share of the divided categories (today:
- * Stay/effectiveN, see isDividedByTravelerCount) + every non-divided category
- * (Transport/Activity/Meal), any "Other" reservations (a future type Budget hasn't
- * been updated for), and manual budget IN FULL (already entered per person,
- * decision #28/08 confirmed 08/11) + souvenirs assigned to them IN FULL + their
- * equal share of UNASSIGNED souvenirs. Assigning a souvenir therefore moves money
- * between travelers without changing the group total — the sum of every
- * traveler's total (effectiveN of them, including any unnamed "slot") always
- * equals effectiveN × the shared base plus every souvenir's amount, named or not.
+ * For every named traveler: total = their share of every group-basis reservation
+ * (see resolvePriceBasis — stay defaults to group, everything else to per_person)
+ * + every per_person-basis reservation in full + manual budget IN FULL (already
+ * entered per person, decision #28/08 confirmed 08/11) + souvenirs assigned to
+ * them IN FULL + their equal share of UNASSIGNED souvenirs. Assigning a souvenir
+ * therefore moves money between travelers without changing the group total — the
+ * sum of every traveler's total (effectiveN of them, including any unnamed
+ * "slot") always equals effectiveN × the shared group-basis base plus every
+ * souvenir's amount, named or not.
+ *
+ * Works reservation by reservation (not category totals) because price_basis is
+ * set per reservation — two Transport legs can resolve differently, which a
+ * single per-category total could never represent. No "remaining to pay" per
+ * traveler in this version (TABI-268) — would require knowing WHO paid.
  *
  * effectiveN can exceed the number of NAMED travelers (Step A's reconciliation:
  * the stored traveler_count is a floor, names are optional labels on top of it).
- * When that happens, the unnamed slot's share of the divided categories and the
+ * When that happens, the unnamed slot's share of the group-basis pool and the
  * unassigned-souvenir pool is still computed (so the math stays correct) but is
  * never displayed — there is no row for a traveler with no name.
  */
 export function computeTravelerBudgetSummary(
-  summary: BudgetSummary,
+  reservations: Reservation[],
+  manualTotal: number,
   souvenirItems: SouvenirItem[],
   namedTravelers: TripTraveler[],
   storedTravelerCount: number,
@@ -42,15 +50,18 @@ export function computeTravelerBudgetSummary(
   const effectiveN = Math.max(storedTravelerCount, namedTravelers.length)
   const minorUnitStep = currencyMinorUnitStep(tripCurrency ?? '')
 
-  const dividedTotal = summary.categories
-    .filter((category) => isDividedByTravelerCount(category.type))
-    .reduce((sum, category) => sum + category.total, 0)
+  // Currency mismatches are already logged by computeBudgetSummary on the same data in the
+  // same render — silently excluding here (not re-logging) avoids double-reporting one bug.
+  const priced = reservations.filter(
+    (reservation) => reservation.price_amount != null && (tripCurrency == null || reservation.price_currency === tripCurrency),
+  )
+  const dividedTotal = priced
+    .filter((reservation) => resolvePriceBasis(reservation) === 'group')
+    .reduce((sum, reservation) => sum + reservation.price_amount!, 0)
   const flatBase =
-    summary.categories
-      .filter((category) => !isDividedByTravelerCount(category.type))
-      .reduce((sum, category) => sum + category.total, 0) +
-    summary.other.total +
-    summary.manualTotal
+    priced
+      .filter((reservation) => resolvePriceBasis(reservation) !== 'group')
+      .reduce((sum, reservation) => sum + reservation.price_amount!, 0) + manualTotal
 
   const dividedShares = splitEqually(dividedTotal, effectiveN, minorUnitStep)
 

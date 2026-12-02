@@ -97,8 +97,16 @@ export function BudgetMenuScreen() {
   )
   // TABI-263 Step B' — null (no section, no change) below 2 named travelers.
   const travelerTotals = useMemo(
-    () => computeTravelerBudgetSummary(summary, souvenirItems, namedTravelers, trip?.traveler_count ?? 1, trip?.currency),
-    [summary, souvenirItems, namedTravelers, trip?.traveler_count, trip?.currency],
+    () =>
+      computeTravelerBudgetSummary(
+        reservations,
+        summary.manualTotal,
+        souvenirItems,
+        namedTravelers,
+        trip?.traveler_count ?? 1,
+        trip?.currency,
+      ),
+    [reservations, summary.manualTotal, souvenirItems, namedTravelers, trip?.traveler_count, trip?.currency],
   )
   const currency = trip?.currency ?? ''
   const travelerCount = trip?.traveler_count ?? 1

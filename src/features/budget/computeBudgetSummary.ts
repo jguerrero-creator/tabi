@@ -1,6 +1,6 @@
 import { logClientError } from '../../lib/logError'
 import type { BudgetCategory } from '../../types/budgetCategory'
-import type { Reservation, ReservationType } from '../../types/reservation'
+import type { PriceBasis, Reservation, ReservationType } from '../../types/reservation'
 import type { SouvenirItem } from '../../types/souvenirItem'
 
 export interface BudgetCategoryTotal {
@@ -8,7 +8,7 @@ export interface BudgetCategoryTotal {
   total: number
   count: number
   pricedCount: number
-  /** Stay total ÷ traveler count — a shared room, unlike Transport/Activity which are booked per-person. Null unless there's more than 1 traveler. */
+  /** The group-basis slice of this category's total ÷ traveler count — null unless there's more than 1 traveler and at least one reservation here resolves to 'group' (see resolvePriceBasis). */
   perPersonTotal: number | null
 }
 
@@ -38,23 +38,45 @@ export interface BudgetSummary {
   /** Souvenirs checklist folded into the budget as its own category (TABI merge) — every item counts toward `total`, checked or not, and is never divided by traveler count. */
   souvenirs: BudgetSouvenirsTotal
   total: number
-  /** Grand total with Stay divided by traveler count (Transport/Activity/Meal/manual/Souvenirs/Other stay full price). Null unless there's more than 1 traveler. */
+  /** Grand total with every group-basis reservation divided by traveler count (see resolvePriceBasis) — stay defaults to group, everything else to per_person. Null unless there's more than 1 traveler. */
   totalPerPerson: number | null
   count: number
   pricedCount: number
+  /** TABI-268: sum of every payable reservation counted as paid (see isReservationPaid) plus every checked souvenir. Manual categories are estimates, never payable — never counted here. */
+  paidSoFar: number
+  /** total − paidSoFar, by construction — the three Budget headline numbers always add up. */
+  remainingToPay: number
+  /**
+   * NOT remainingToPay ÷ travelerCount: division by traveler count applies only to what's
+   * still owed, category by category/basis by basis — a Stay already paid in full
+   * contributes 0 here even though it's a group-basis category. Null unless there's more
+   * than 1 traveler.
+   */
+  remainingPerPerson: number | null
 }
 
 const categoryOrder: ReservationType[] = ['stay', 'transport', 'activity', 'meal']
 
 /**
- * TABI-263: the ONE place that decides which reservation categories are shared and
- * divided by traveler count vs. counted per person as entered. Today only Stay (a
- * shared room) — everything else is assumed already entered per person. A later
- * ticket ("Prix par personne ou pour tous") may turn this into a per-reservation
- * price_basis setting; when it does, only this function should need to change.
+ * TABI-265: the ONE place that resolves whether a reservation's price is shared
+ * (divided by traveler count) or already entered per person. A NULL price_basis
+ * falls back to the reservation's own type default — stay: group (a shared
+ * room), everything else: per_person (assumed already entered per person) —
+ * exactly the rule isDividedByTravelerCount used to hardcode by type alone.
+ * Every other function in this file reads this instead of checking `type` directly.
  */
-export function isDividedByTravelerCount(type: ReservationType): boolean {
-  return type === 'stay'
+export function resolvePriceBasis(reservation: Pick<Reservation, 'type' | 'price_basis'>): PriceBasis {
+  return reservation.price_basis ?? (reservation.type === 'stay' ? 'group' : 'per_person')
+}
+
+/**
+ * TABI-268: a reservation counts as paid only when explicitly marked AND its status
+ * isn't (back to) to_book — a reservation not yet actually booked can't be "paid"
+ * even if paid_at was set earlier and never explicitly cleared (it's kept, per the
+ * "never erase silently" rule — this is a read-time check, not a write-time guarantee).
+ */
+export function isReservationPaid(reservation: Pick<Reservation, 'status' | 'paid_at'>): boolean {
+  return reservation.paid_at != null && reservation.status !== 'to_book'
 }
 
 // Summary math assumes single-currency reservations (price_currency is force-set to
@@ -64,7 +86,7 @@ function summarizePriced(
   items: Reservation[],
   tripCurrency: string | undefined,
   logContext: string,
-): { total: number; pricedCount: number } {
+): { total: number; pricedCount: number; summable: Reservation[] } {
   const priced = items.filter((reservation) => reservation.price_amount != null)
   const summable = priced.filter((reservation) => {
     const mismatched = tripCurrency != null && reservation.price_currency !== tripCurrency
@@ -81,7 +103,33 @@ function summarizePriced(
   return {
     total: summable.reduce((sum, reservation) => sum + reservation.price_amount!, 0),
     pricedCount: priced.length,
+    summable,
   }
+}
+
+/**
+ * A category's "per person" sub-caption. When no reservation in it has an explicit
+ * price_basis, this is BYTE-FOR-BYTE the pre-TABI-265 formula (only `stay` ever
+ * divided, unconditionally — including the total=0 case, which divides to exactly
+ * 0, not null) so the strict no-change guarantee holds. Once any reservation here
+ * has an explicit basis, it switches to summing only the group-basis slice.
+ */
+function categoryPerPersonTotal(
+  type: ReservationType,
+  summable: Reservation[],
+  total: number,
+  travelerCount: number,
+): number | null {
+  if (travelerCount <= 1) return null
+  const hasExplicitBasis = summable.some((reservation) => reservation.price_basis != null)
+  if (!hasExplicitBasis) {
+    return type === 'stay' ? total / travelerCount : null
+  }
+  const groupTotal = summable.reduce(
+    (sum, reservation) => sum + (resolvePriceBasis(reservation) === 'group' ? reservation.price_amount! : 0),
+    0,
+  )
+  return groupTotal > 0 ? groupTotal / travelerCount : null
 }
 
 export function computeBudgetSummary(
@@ -91,24 +139,26 @@ export function computeBudgetSummary(
   tripCurrency?: string,
   souvenirItems: SouvenirItem[] = [],
 ): BudgetSummary {
-  const categories = categoryOrder.map((type): BudgetCategoryTotal => {
+  const categoryBreakdowns = categoryOrder.map((type) => {
     const items = reservations.filter((reservation) => reservation.type === type)
-    const { total, pricedCount } = summarizePriced(items, tripCurrency, 'computeBudgetSummary')
-    return {
+    const { total, pricedCount, summable } = summarizePriced(items, tripCurrency, 'computeBudgetSummary')
+    const category: BudgetCategoryTotal = {
       type,
       total,
       count: items.length,
       pricedCount,
-      perPersonTotal: isDividedByTravelerCount(type) && travelerCount > 1 ? total / travelerCount : null,
+      perPersonTotal: categoryPerPersonTotal(type, summable, total, travelerCount),
     }
+    return { category, summable }
   })
+  const categories = categoryBreakdowns.map(({ category }) => category)
 
   // Anything not in categoryOrder (a future type the Budget UI hasn't caught up to
   // yet) still has to be counted, never dropped — tracked separately since it has no
   // real ReservationType to label/icon it as a `categories` entry.
   const categorizedTypes = new Set(categoryOrder)
   const otherItems = reservations.filter((reservation) => !categorizedTypes.has(reservation.type))
-  const { total: otherTotal, pricedCount: otherPricedCount } = summarizePriced(
+  const { total: otherTotal, pricedCount: otherPricedCount, summable: otherSummable } = summarizePriced(
     otherItems,
     tripCurrency,
     'computeBudgetSummary (other)',
@@ -130,15 +180,49 @@ export function computeBudgetSummary(
     checkedCount: souvenirItems.filter((item) => item.is_checked).length,
   }
 
+  const total = reservationsTotal + manualTotal + souvenirsTotal
+
+  // TABI-268: a checked souvenir counts as paid in full (souvenirs are never divided,
+  // paid or not) — manual categories are estimates, never payable, so they never
+  // contribute to paidSoFar and always land fully in remainingToPay/remainingPerPerson.
+  const allSummable = [...categoryBreakdowns.flatMap(({ summable }) => summable), ...otherSummable]
+  const paidReservationsTotal = allSummable
+    .filter((reservation) => isReservationPaid(reservation))
+    .reduce((sum, reservation) => sum + reservation.price_amount!, 0)
+  const paidSouvenirsTotal = souvenirItems
+    .filter((item) => item.is_checked)
+    .reduce((sum, item) => sum + (item.amount ?? 0), 0)
+  const paidSoFar = paidReservationsTotal + paidSouvenirsTotal
+  const remainingToPay = total - paidSoFar
+
+  // Remaining per person: division by traveler count applies only to what's still
+  // owed — a paid reservation contributes 0 here regardless of its basis. NOT
+  // remainingToPay ÷ travelerCount (see the worked examples in the unit tests).
+  const unpaid = allSummable.filter((reservation) => !isReservationPaid(reservation))
+  const remainingGroupTotal = unpaid
+    .filter((reservation) => resolvePriceBasis(reservation) === 'group')
+    .reduce((sum, reservation) => sum + reservation.price_amount!, 0)
+  const remainingFlatTotal = unpaid
+    .filter((reservation) => resolvePriceBasis(reservation) !== 'group')
+    .reduce((sum, reservation) => sum + reservation.price_amount!, 0)
+  const remainingSouvenirsTotal = souvenirItems
+    .filter((item) => !item.is_checked)
+    .reduce((sum, item) => sum + (item.amount ?? 0), 0)
+  const remainingPerPerson =
+    travelerCount > 1 ? remainingGroupTotal / travelerCount + remainingFlatTotal + remainingSouvenirsTotal + manualTotal : null
+
   return {
     categories,
     other,
     manualTotal,
     souvenirs,
-    total: reservationsTotal + manualTotal + souvenirsTotal,
-    // Souvenirs are never split by traveler count (decision #5), unlike Stay.
+    total,
+    // Souvenirs are never split by traveler count (decision #5), unlike group-basis reservations.
     totalPerPerson: travelerCount > 1 ? reservationsTotalPerPerson + manualTotal + souvenirsTotal : null,
     count: reservations.length,
     pricedCount: categories.reduce((sum, category) => sum + category.pricedCount, 0) + other.pricedCount,
+    paidSoFar,
+    remainingToPay,
+    remainingPerPerson,
   }
 }

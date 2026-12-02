@@ -5,7 +5,7 @@ import { groupByDate } from '../../components/menu/groupByDate'
 import { formatCurrency } from '../../lib/currency'
 import { strings } from '../../lib/strings'
 import type { Reservation, ReservationType } from '../../types/reservation'
-import { isDividedByTravelerCount } from './computeBudgetSummary'
+import { resolvePriceBasis } from './computeBudgetSummary'
 
 interface BudgetCategoryItemListProps {
   /** 'other' (Step 6: a future type not in categoryOrder) is never divided by traveler count — there's no known division rule for a type Budget hasn't been updated for. */
@@ -35,7 +35,9 @@ export function BudgetCategoryItemList({ type, reservations, currency, travelerC
       return <span className="text-xs text-slate-400">{strings.budgetMenu.noPriceEntered}</span>
     }
     const amount = formatCurrency(reservation.price_amount, reservation.price_currency ?? currency)
-    if (type === 'other' || !isDividedByTravelerCount(type) || travelerCount <= 1) {
+    // 'other' (Step 6: a future type Budget hasn't caught up to) has no known basis to resolve.
+    const basis = type === 'other' ? 'per_person' : resolvePriceBasis(reservation)
+    if (basis !== 'group' || travelerCount <= 1) {
       return <span className="text-sm font-semibold text-slate-900">{amount}</span>
     }
     const perPerson = formatCurrency(reservation.price_amount / travelerCount, reservation.price_currency ?? currency)
