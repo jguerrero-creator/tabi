@@ -104,7 +104,9 @@ test('assigning souvenirs to named travelers moves per-traveler totals, persists
     await page.goto(`/trips/${trip.id}/budget`)
     await expect(page.getByRole('heading', { name: 'Budget' })).toBeVisible()
     const totalBanner = page.locator('section').filter({ hasText: 'Total entered so far' })
-    await expect(totalBanner.getByText('$296.00')).toBeVisible() // 100+80+30+50+20+10+6 = 296
+    // TABI-268: "Remaining to pay" shows the same figure here (nothing in this trip is ever
+    // marked paid) — data-testid pins every check below to the headline total specifically.
+    await expect(page.getByTestId('budget-total-amount')).toHaveText('$296.00') // 100+80+30+50+20+10+6 = 296
     await expect(page.getByText('By traveler', { exact: true })).toHaveCount(0)
     await expect(page.getByText('Includes shared lodging')).toHaveCount(0)
     await page.setViewportSize({ width: 1440, height: 900 })
@@ -144,7 +146,7 @@ test('assigning souvenirs to named travelers moves per-traveler totals, persists
     await expect(bobRow.getByText('$228.00')).toBeVisible()
     await expect(page.getByText('Assigning a souvenir moves money between travelers')).toBeVisible()
     // The group total itself never moves because of any of this.
-    await expect(totalBanner.getByText('$296.00')).toBeVisible()
+    await expect(page.getByTestId('budget-total-amount')).toHaveText('$296.00')
 
     // --- Assign souvenir A (20) to Alice: moves 10 from Bob to Alice (half of 20). ---
     await page.getByRole('button', { name: /Souvenirs/ }).click()
@@ -158,7 +160,7 @@ test('assigning souvenirs to named travelers moves per-traveler totals, persists
     // Bob: 210 + 0 + 8 = 218. Sum unchanged: 238+218 = 456 = 2*210 + 36.
     await expect(aliceRow.getByText('$238.00')).toBeVisible()
     await expect(bobRow.getByText('$218.00')).toBeVisible()
-    await expect(totalBanner.getByText('$296.00')).toBeVisible() // still unchanged
+    await expect(page.getByTestId('budget-total-amount')).toHaveText('$296.00') // still unchanged
 
     await page.screenshot({
       path: '/private/tmp/claude-501/-Users-julianguerrero-Documents-Tabi/ebcfc314-3f60-499b-b4ac-8b033fa8e9bd/scratchpad/screenshots/budget-per-traveler-assigned-1440.png',
@@ -203,7 +205,7 @@ test('assigning souvenirs to named travelers moves per-traveler totals, persists
     await expect(page.getByRole('heading', { name: 'Budget' })).toBeVisible()
     await expect(page.getByText('By traveler', { exact: true })).toHaveCount(0)
     // Deleting a traveler never touches the stored traveler_count or the group total.
-    await expect(totalBanner.getByText('$296.00')).toBeVisible()
+    await expect(page.getByTestId('budget-total-amount')).toHaveText('$296.00')
     const { data: tripRowAfterDelete } = await client.from('trips').select('traveler_count').eq('id', trip.id).single()
     expect(tripRowAfterDelete?.traveler_count).toBe(2)
     // Bob's souvenir assignment (he had none) is moot; souvenir A's traveler_id was

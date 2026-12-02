@@ -59,8 +59,10 @@ test('budget screen folds manual categories into the grand total', async ({ page
     await page.goto(`/trips/${trip.id}/budget`)
 
     await expect(page.getByRole('heading', { name: 'Budget' })).toBeVisible()
-    // 150 (stay) + 40 (manual category) = 190
-    await expect(page.getByText('$190.00')).toBeVisible()
+    // 150 (stay) + 40 (manual category) = 190. TABI-268: "Remaining to pay" shows the same
+    // figure here (nothing in this trip is ever marked paid) — data-testid pins this to the
+    // headline total specifically.
+    await expect(page.getByTestId('budget-total-amount')).toHaveText('$190.00')
 
     await expect(page.getByText('Manual categories')).toBeVisible()
     await expect(page.getByText('Food/day')).toBeVisible()
@@ -78,13 +80,13 @@ test('budget screen folds manual categories into the grand total', async ({ page
     const souvenirsRow = page.getByRole('listitem').filter({ hasText: 'Souvenirs' })
     await expect(souvenirsRow).toBeVisible()
     // 150 + 40 + 25 = 215
-    await expect(page.getByText('$215.00')).toBeVisible()
+    await expect(page.getByTestId('budget-total-amount')).toHaveText('$215.00')
 
     // Delete the newly-added category and confirm the total drops back down.
     await souvenirsRow.getByRole('button', { name: 'Delete' }).click()
 
     await expect(souvenirsRow).toHaveCount(0)
-    await expect(page.getByText('$190.00')).toBeVisible()
+    await expect(page.getByTestId('budget-total-amount')).toHaveText('$190.00')
   } finally {
     const { error: deleteCategoriesError } = await client.from('budget_categories').delete().eq('trip_id', trip.id)
     if (deleteCategoriesError) throw deleteCategoriesError
@@ -135,7 +137,9 @@ test('a trip with only a manual category shows its total instead of the empty st
     await expect(page.getByRole('heading', { name: 'Budget' })).toBeVisible()
     await expect(page.getByText('No prices entered yet')).toHaveCount(0)
     await expect(page.getByText('Total entered so far')).toBeVisible()
-    await expect(page.getByText('$60.00')).toHaveCount(2) // total banner + the single category row
+    // TABI-268: total banner's headline + its own "Remaining to pay" (same figure, nothing
+    // paid) + the single category row.
+    await expect(page.getByText('$60.00')).toHaveCount(3)
     // No reservations, so the reservation-derived "By category" section stays hidden.
     await expect(page.getByText('By category')).toHaveCount(0)
   } finally {
