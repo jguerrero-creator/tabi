@@ -144,6 +144,11 @@ export function PendingImportsSection({
           initialPriceAmount={prefill.initialPriceAmount}
           initialConfirmationNumber={prefill.initialConfirmationNumber}
           initialNote={prefill.initialNote}
+          initialPriceBasis={prefill.initialPriceBasis}
+          initialPriceQuantity={prefill.initialPriceQuantity}
+          initialPaid={prefill.initialPaid}
+          highlightPriceBasis={prefill.highlightPriceBasis}
+          highlightPaid={prefill.highlightPaid}
           extractionNotice
           onClose={() => setReviewing(null)}
           onCreate={async (input) => {

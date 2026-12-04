@@ -20,7 +20,7 @@ export type ContentBlockParam =
   | { type: 'image'; source: { type: 'base64'; media_type: string; data: string } }
 
 export const ExtractedReservationSchema = z.object({
-  type: z.enum(['stay', 'transport', 'activity']).nullable(),
+  type: z.enum(['stay', 'transport', 'activity', 'meal']).nullable(),
   staySubtype: z.enum(['hotel', 'camping', 'airbnb', 'ryokan', 'other']).nullable(),
   transportSubtype: z.enum(['point_to_point', 'at_disposal']).nullable(),
   transportMode: z.enum(['flight', 'train', 'bus', 'ferry', 'car', 'other']).nullable(),
@@ -31,6 +31,12 @@ export const ExtractedReservationSchema = z.object({
   endDateTime: z.string().nullable(),
   confirmationNumber: z.string().nullable(),
   price: z.object({ amount: z.number(), currency: z.string() }).nullable(),
+  // TABI-265/268: added after the fields above shipped — optional().default() so a response
+  // (or a stored pending_reservation_imports row) from before these fields existed still
+  // parses, defaulting to "no signal" rather than failing validation.
+  priceBasis: z.enum(['per_person', 'group']).nullable().optional().default(null),
+  priceQuantity: z.number().nullable().optional().default(null),
+  paymentStatus: z.enum(['paid', 'to_pay', 'unknown']).optional().default('unknown'),
 })
 
 export type ExtractedReservation = z.infer<typeof ExtractedReservationSchema>
@@ -51,16 +57,25 @@ If the document describes one journey made of multiple connected legs (a connect
 
 startAddress and endAddress: for a point-to-point Transport booking (flight/train/bus), startAddress is the departure location and endAddress is the arrival location — always extract both when the document states them. For a Stay or Activity, or a Transport at-disposal (vehicle rental) booking, there is only one location; put it in startAddress and leave endAddress null.
 
-transportMode: only for a point-to-point Transport booking, classify the vehicle as flight/train/bus/ferry/car/other when the document clearly indicates it (an airline name, flight number, or "boarding pass" clearly means flight; a rail operator or "platform" clearly means train; a booked car/taxi/rideshare transfer means car; etc.). Never guess from weak or absent signals — if the document doesn't make the mode clear, leave transportMode null. This field never applies to Stay, Activity, or at-disposal Transport (vehicle rental) — leave it null for those.`
+transportMode: only for a point-to-point Transport booking, classify the vehicle as flight/train/bus/ferry/car/other when the document clearly indicates it (an airline name, flight number, or "boarding pass" clearly means flight; a rail operator or "platform" clearly means train; a booked car/taxi/rideshare transfer means car; etc.). Never guess from weak or absent signals — if the document doesn't make the mode clear, leave transportMode null. This field never applies to Stay, Activity, or at-disposal Transport (vehicle rental) — leave it null for those.
 
-const EXTRACT_TOOL = {
+type "meal": classify as meal only when the document is clearly a restaurant, café, or other dining reservation — a booking confirmation from a restaurant-reservation service (TheFork, Tabelog, OpenTable, or similar) or a confirmation email from the restaurant itself. If the document doesn't clearly indicate a dining booking, leave type null rather than guessing — a price or a time alone is never enough signal. The subtype (a specific place vs. a checklist of candidates) is not extracted at all; the review screen always defaults a new Meal to a specific place, same as Activity.
+
+priceBasis, priceQuantity, paymentStatus: you never do arithmetic and never invent a quantity or a payment status — deterministic code downstream handles all of that from whatever you report. priceBasis records whether price.amount is a total shared across the group ("group") or already entered per person ("per_person"), set ONLY when the document's own wording makes this clear; leave it null otherwise — every reservation type already has a sensible fallback for a null priceBasis, decided elsewhere, so there is no need to guess one. priceQuantity records a quantity the document explicitly states (e.g. "2 adults", "3 participants") — only when it's actually written, never inferred from the price or the booking type — leave it null otherwise. paymentStatus reflects what the document says about payment, defaulting to "unknown" whenever it says nothing clear.
+
+Examples: a hotel's single total price for the whole stay — priceBasis null (Stay already defaults to a shared group total on its own) and priceQuantity null unless a guest count is separately stated. "45 EUR per person" — amount 45, priceBasis "per_person". "2 x 45 EUR = 90 EUR total" — amount 90 exactly as written (never compute this yourself), priceBasis "group", priceQuantity 2. A flat rental price for a whole vehicle or group — priceBasis "group", priceQuantity null (no per-person figure was ever stated). "Payment received", "paid", or "prepaid" — paymentStatus "paid". "Pay at the property", "pay at the venue", "balance due on arrival" — paymentStatus "to_pay". A deposit mentioned alongside a larger remaining balance — paymentStatus "unknown" (never infer "paid" or "to_pay" from a partial deposit). When genuinely unsure about either field, leave priceBasis null and paymentStatus "unknown" rather than guessing.`
+
+// Exported so a unit test can assert this enum stays identical to ExtractedReservationSchema's
+// — the two lists are deliberately independent (a zod runtime schema vs. the JSON schema sent
+// to Claude), which is exactly why they can silently drift apart.
+export const EXTRACT_TOOL = {
   name: EXTRACT_TOOL_NAME,
   description: 'Record the structured booking fields extracted from a reservation confirmation.',
   strict: true,
   input_schema: {
     type: 'object',
     properties: {
-      type: { anyOf: [{ type: 'string', enum: ['stay', 'transport', 'activity'] }, { type: 'null' }] },
+      type: { anyOf: [{ type: 'string', enum: ['stay', 'transport', 'activity', 'meal'] }, { type: 'null' }] },
       staySubtype: {
         anyOf: [{ type: 'string', enum: ['hotel', 'camping', 'airbnb', 'ryokan', 'other'] }, { type: 'null' }],
       },
@@ -98,6 +113,22 @@ const EXTRACT_TOOL = {
           { type: 'null' },
         ],
       },
+      priceBasis: {
+        anyOf: [{ type: 'string', enum: ['per_person', 'group'] }, { type: 'null' }],
+        description:
+          'Whether price.amount is a shared group total ("group") or already entered per person ("per_person") — ONLY when the document\'s own wording makes this clear. Null otherwise: never guessed, and never computed from priceQuantity.',
+      },
+      priceQuantity: {
+        anyOf: [{ type: 'number' }, { type: 'null' }],
+        description:
+          'A quantity the document explicitly states (e.g. "2 adults", "3 participants"). Null unless actually written — never inferred from the price or the booking type.',
+      },
+      paymentStatus: {
+        type: 'string',
+        enum: ['paid', 'to_pay', 'unknown'],
+        description:
+          '"paid" for "payment received"/"paid"/"prepaid"; "to_pay" for "pay at the property/venue"/"balance due on arrival"; "unknown" otherwise, including a deposit mentioned next to a larger remaining balance — never infer "paid" or "to_pay" from a partial deposit.',
+      },
     },
     required: [
       'type',
@@ -111,6 +142,9 @@ const EXTRACT_TOOL = {
       'endDateTime',
       'confirmationNumber',
       'price',
+      'priceBasis',
+      'priceQuantity',
+      'paymentStatus',
     ],
     additionalProperties: false,
   },
@@ -430,7 +464,7 @@ Dates often appear as informal day headers rather than full written-out dates �
 
 Extract two kinds of items:
 - A "dayLocation" item: a date the traveler has decided they will be in a particular place/city/area, when no specific booking is mentioned for it — just the date and place name.
-- A "reservation" item: a specific booking the traveler has decided on (stay, transport, or activity), using the exact same fields and rules as single-reservation extraction: extract only facts explicitly present in the text, never infer or invent a value (null for anything not clearly stated), dates/times per the date-format rules above (only include a UTC offset if the text explicitly states one for that specific date/time), and for point-to-point Transport use startAddress for departure and endAddress for arrival, otherwise only startAddress.
+- A "reservation" item: a specific booking the traveler has decided on (stay, transport, activity, or meal), using the exact same fields and rules as single-reservation extraction: extract only facts explicitly present in the text, never infer or invent a value (null for anything not clearly stated), dates/times per the date-format rules above (only include a UTC offset if the text explicitly states one for that specific date/time), and for point-to-point Transport use startAddress for departure and endAddress for arrival, otherwise only startAddress. Classify type "meal" only for a clearly dining-related booking (a restaurant-reservation service like TheFork/Tabelog/OpenTable, or a restaurant's own confirmation) — leave type null rather than guessing when it isn't clear. priceBasis/priceQuantity/paymentStatus follow the same never-guess rules as single-reservation extraction: priceBasis ("per_person"/"group") and priceQuantity are null unless the text's own wording makes the basis clear or explicitly states a quantity (e.g. "2 adults") — never computed from one another; paymentStatus is "paid" for wording like "payment received"/"paid"/"prepaid", "to_pay" for "pay at the property/venue"/"balance due on arrival", and "unknown" otherwise (including a deposit mentioned next to a larger balance — never infer paid or to_pay from a partial deposit).
 
 List items in chronological order. Extract at most 40 items; if the document describes more than 40 decided items, keep only the first 40 chronologically.`
 

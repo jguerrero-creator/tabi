@@ -159,6 +159,11 @@ export function ImportPlanModal({ tripId, onClose, onCreate, onSaveDayLocation }
         initialPriceAmount={prefill.initialPriceAmount}
         initialConfirmationNumber={prefill.initialConfirmationNumber}
         initialNote={prefill.initialNote}
+        initialPriceBasis={prefill.initialPriceBasis}
+        initialPriceQuantity={prefill.initialPriceQuantity}
+        initialPaid={prefill.initialPaid}
+        highlightPriceBasis={prefill.highlightPriceBasis}
+        highlightPaid={prefill.highlightPaid}
         extractionNotice
         // Never auto-submit when the extraction couldn't tell what type this is (requireTypeChoice)
         // — silently guessing a type would invent a fact the AI never actually had. Confirm all

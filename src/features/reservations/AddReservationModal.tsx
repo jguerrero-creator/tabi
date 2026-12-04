@@ -155,6 +155,13 @@ interface AddReservationModalProps {
   initialPriceAmount?: number | null
   initialConfirmationNumber?: string | null
   initialNote?: string | null
+  // TABI-265/268: from mapExtractedReservation (AI review screen only) — undefined/absent for
+  // every manual-entry caller, which keeps today's plain "use the type default" behavior.
+  initialPriceBasis?: PriceBasis | null
+  initialPriceQuantity?: number | null
+  initialPaid?: boolean
+  highlightPriceBasis?: boolean
+  highlightPaid?: boolean
   extractionNotice?: boolean
   /**
    * TABI-210: "Confirm all" fast path from ImportPlanModal's bulk-review screen — fires the same
@@ -202,6 +209,11 @@ export function AddReservationModal({
   initialPriceAmount = null,
   initialConfirmationNumber = null,
   initialNote = null,
+  initialPriceBasis = null,
+  initialPriceQuantity = null,
+  initialPaid = false,
+  highlightPriceBasis = false,
+  highlightPaid = false,
   extractionNotice = false,
   autoSubmit = false,
   suggestDefaultName = true,
@@ -265,10 +277,25 @@ export function AddReservationModal({
   // TABI-265: null means "use the type's own default" (defaultPriceBasisForType), exactly the
   // DB's own NULL convention — stays null until the user explicitly picks a basis, so the
   // selector can keep tracking the type's default as `mainType` changes without an extra effect.
-  const [priceBasis, setPriceBasis] = useState<PriceBasis | null>(null)
+  // initialPriceBasis (AI review only) seeds an explicit, non-null value straight from the
+  // document when the model found one — still just a starting value, freely overridden below.
+  const [priceBasis, setPriceBasisRaw] = useState<PriceBasis | null>(initialPriceBasis)
   // TABI-268: hidden for to_book (see the render below) — never shown for a reservation that
   // isn't actually booked yet, so this never needs to default to true at creation time.
-  const [paid, setPaid] = useState(false)
+  const [paid, setPaidRaw] = useState(initialPaid)
+  // TABI-265/268: the review screen's "From the document: check it" marker — true only while
+  // the control still shows exactly what extraction produced; clearing on the first edit is
+  // the whole point (never overwrite what the user goes on to choose themselves).
+  const [priceBasisHighlighted, setPriceBasisHighlighted] = useState(highlightPriceBasis)
+  const [paidHighlighted, setPaidHighlighted] = useState(highlightPaid)
+  function setPriceBasis(value: PriceBasis) {
+    setPriceBasisRaw(value)
+    setPriceBasisHighlighted(false)
+  }
+  function setPaid(value: boolean) {
+    setPaidRaw(value)
+    setPaidHighlighted(false)
+  }
   const [confirmationNumber, setConfirmationNumber] = useState(initialConfirmationNumber ?? '')
   const [note, setNote] = useState(initialNote ?? '')
   const [geocoding, setGeocoding] = useState(false)
@@ -1206,23 +1233,40 @@ export function AddReservationModal({
                 <option value="group">{strings.addReservation.priceBasisGroupOption}</option>
               </select>
             </Field>
-            {priceBasis === null && (
-              <p className="mt-1 text-xs text-slate-500">{strings.addReservation.priceBasisDefaultHint}</p>
+            {/* TABI-265/268: the highlight takes priority over the plain default hint when both
+                could apply (e.g. the document mentions "2 adults" but never says whether that's
+                a total or per person — priceBasis stays null, yet it's still worth flagging).
+                Never overwritten once shown: cleared only by the user's own onChange above. */}
+            {priceBasisHighlighted ? (
+              <p className="mt-1 text-xs font-medium text-teal-700">
+                {strings.addReservation.extractedHighlightMarker(initialPriceQuantity)}
+              </p>
+            ) : (
+              priceBasis === null && (
+                <p className="mt-1 text-xs text-slate-500">{strings.addReservation.priceBasisDefaultHint}</p>
+              )
             )}
           </div>
         </div>
 
         {/* TABI-268: hidden for to_book — a reservation not yet booked can't be paid. */}
         {resolvedStatus !== 'to_book' && (
-          <label className="flex items-center gap-2 text-sm text-slate-700">
-            <input
-              type="checkbox"
-              checked={paid}
-              onChange={(event) => setPaid(event.target.checked)}
-              className="h-4 w-4 accent-teal-600"
-            />
-            {strings.addReservation.paidToggleLabel}
-          </label>
+          <div>
+            <label className="flex items-center gap-2 text-sm text-slate-700">
+              <input
+                type="checkbox"
+                checked={paid}
+                onChange={(event) => setPaid(event.target.checked)}
+                className="h-4 w-4 accent-teal-600"
+              />
+              {strings.addReservation.paidToggleLabel}
+            </label>
+            {paidHighlighted && (
+              <p className="mt-1 text-xs font-medium text-teal-700">
+                {strings.addReservation.extractedHighlightMarker(null)}
+              </p>
+            )}
+          </div>
         )}
 
         <Field label={strings.addReservation.confirmationNumberLabel}>

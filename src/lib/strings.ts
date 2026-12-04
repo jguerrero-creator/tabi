@@ -631,6 +631,10 @@ export const strings = {
     priceBasisPerPersonOption: 'Per person',
     priceBasisGroupOption: 'For everyone',
     priceBasisDefaultHint: 'Default for this type',
+    // TABI-265/268: the AI review screen's "something was filled in from the document" marker
+    // on the Price applies to select and the Paid checkbox — never used for manual entry.
+    extractedHighlightMarker: (quantity: number | null) =>
+      quantity != null ? `From the document: check it — mentions ${quantity} people` : 'From the document: check it',
     paidToggleLabel: 'Paid',
     confirmationNumberLabel: 'Confirmation number',
     confirmationNumberPlaceholder: 'e.g. ABC123',

@@ -1,5 +1,5 @@
 import type { ExtractedReservation } from '../../types/extractedReservation'
-import type { ReservationType, StaySubtype, TransportMode, TransportSubtype } from '../../types/reservation'
+import type { PriceBasis, ReservationType, StaySubtype, TransportMode, TransportSubtype } from '../../types/reservation'
 
 export interface ExtractedReservationPrefill {
   defaultType: ReservationType
@@ -17,6 +17,19 @@ export interface ExtractedReservationPrefill {
   initialPriceAmount: number | null
   initialConfirmationNumber: string | null
   initialNote: string | null
+  // TABI-265/268: null means the extraction said nothing (AddReservationModal falls back to
+  // the reservation type's own default, same as manual entry) — never a guess of our own.
+  initialPriceBasis: PriceBasis | null
+  // Only ever used to word the review screen's highlight hint ("mentions N people") — never
+  // for arithmetic; the model is told the same (see extraction.ts's prompt).
+  initialPriceQuantity: number | null
+  initialPaid: boolean
+  // TABI-268: true only when the extraction actually filled something in (a non-null
+  // priceBasis, a stated quantity, or paymentStatus 'paid') — drives the review screen's
+  // "From the document: check it" marker. Cleared the moment the user touches the control,
+  // never recomputed afterward — see AddReservationModal.
+  highlightPriceBasis: boolean
+  highlightPaid: boolean
 }
 
 // TABI-12: maps the LLM's best-effort extraction onto the shared Add sheet's prefill props,
@@ -54,6 +67,17 @@ export function mapExtractedReservation(
     initialPriceAmount: priceMatchesTripCurrency ? (extracted.price?.amount ?? null) : null,
     initialConfirmationNumber: extracted.confirmationNumber,
     initialNote: noteLines.length > 0 ? noteLines.join('\n') : null,
+    // TABI-26/09 lesson applied here too: PendingImportsSection casts a stored
+    // pending_reservation_imports.extracted jsonb value straight to this type ("as unknown as
+    // ExtractedReservation") rather than re-validating it through the zod schema — a row saved
+    // before these three fields existed has them genuinely `undefined` at runtime despite the
+    // type saying otherwise. `!= null` (loose) catches both `null` and `undefined`; `!== null`
+    // (strict) would treat that old, undefined value as "the model said something."
+    initialPriceBasis: extracted.priceBasis ?? null,
+    initialPriceQuantity: extracted.priceQuantity ?? null,
+    initialPaid: extracted.paymentStatus === 'paid',
+    highlightPriceBasis: extracted.priceBasis != null || (extracted.priceQuantity != null && extracted.priceQuantity > 1),
+    highlightPaid: extracted.paymentStatus === 'paid',
   }
 }
 

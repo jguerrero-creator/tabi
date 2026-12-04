@@ -447,3 +447,213 @@ test('a failed extraction shows an error and falls back to a clean manual-entry 
     if (deleteTripError) throw deleteTripError
   }
 })
+
+// TABI-265/268 + the Meal ticket's step 7 — one combined extraction pass. priceBasis pre-fills
+// "Price applies to", paymentStatus "paid" pre-checks Paid (once status moves off the default
+// to_book, which hides it), both get the "From the document" highlight until edited, and a
+// meal-typed extraction opens the same Add sheet already on Meal.
+async function setUpExtractionTrip(client: Awaited<ReturnType<typeof authenticatedClientFor>>, name: string) {
+  const {
+    data: { user },
+  } = await client.auth.getUser()
+  if (!user) throw new Error('Anonymous sign-in did not produce a user')
+  const { data: trip, error } = await client
+    .from('trips')
+    .insert({ organizer_id: user.id, name, start_date: null, end_date: null, currency: 'EUR' })
+    .select()
+    .single()
+  if (error || !trip) throw error ?? new Error('Trip insert returned no row')
+  return trip
+}
+
+test('priceBasis "group" and paymentStatus "paid" pre-fill and highlight the review screen, and are saved', async ({
+  page,
+  registerTrip,
+}) => {
+  await page.route('https://maps.googleapis.com/**', (route) => route.abort())
+  await page.route('**/api/extract-reservation', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        status: 'ok',
+        result: {
+          type: 'activity',
+          staySubtype: null,
+          transportSubtype: null,
+          transportMode: null,
+          name: 'Private Tea Ceremony',
+          startAddress: 'Uji, Kyoto, Japan',
+          endAddress: null,
+          startDateTime: '2026-08-12T14:00:00',
+          endDateTime: null,
+          confirmationNumber: null,
+          price: { amount: 180, currency: 'EUR' },
+          priceBasis: 'group',
+          priceQuantity: 3,
+          paymentStatus: 'paid',
+        },
+      }),
+    }),
+  )
+
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'My Trips' })).toBeVisible()
+  const client = await authenticatedClientFor(page)
+  const runId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  const trip = await setUpExtractionTrip(client, `E2E priceBasis-paid ${runId}`)
+  registerTrip(client, trip.id)
+
+  try {
+    await page.goto(`/trips/${trip.id}`)
+    await page.getByRole('button', { name: 'Import confirmation' }).click()
+    await page.getByLabel('Confirmation email or booking text').fill('Private tea ceremony for 3, 180 EUR total, payment received.')
+    await page.getByRole('button', { name: 'Extract' }).click()
+
+    await expect(page.getByRole('heading', { name: 'Add Reservation' })).toBeVisible()
+    await expect(page.getByLabel('Price applies to')).toHaveValue('group')
+    await expect(page.getByText('From the document: check it — mentions 3 people')).toBeVisible()
+
+    // Paid is hidden behind the default to_book status until the reviewer confirms it's booked.
+    await expect(page.getByText('Paid', { exact: true })).toHaveCount(0)
+    await page.getByRole('radio', { name: 'Booked' }).click()
+    const paidCheckbox = page.getByRole('checkbox', { name: 'Paid' })
+    await expect(paidCheckbox).toBeChecked()
+    await expect(page.getByText('From the document: check it', { exact: true })).toBeVisible()
+
+    // Editing the basis clears ITS highlight but not Paid's — never overwritten, independent controls.
+    await page.getByLabel('Price applies to').selectOption('per_person')
+    await expect(page.getByText('From the document: check it — mentions 3 people')).toHaveCount(0)
+    await expect(page.getByText('From the document: check it', { exact: true })).toBeVisible()
+    await expect(paidCheckbox).toBeChecked()
+
+    const [insertResponse] = await Promise.all([
+      page.waitForResponse((res) => res.url().includes('/rest/v1/reservations') && res.request().method() === 'POST'),
+      page.getByRole('button', { name: 'Add reservation', exact: true }).click(),
+    ])
+    expect(insertResponse.ok()).toBe(true)
+
+    const { data: created, error: fetchError } = await client.from('reservations').select('*').eq('trip_id', trip.id).single()
+    if (fetchError || !created) throw fetchError ?? new Error('Reservation was not created')
+    expect(created.status).toBe('booked')
+    expect(created.price_basis).toBe('per_person') // the user's own edit, not the extracted "group"
+    expect(created.paid_at).not.toBeNull() // Paid stayed checked
+  } finally {
+    const { error: deleteReservationsError } = await client.from('reservations').delete().eq('trip_id', trip.id)
+    if (deleteReservationsError) throw deleteReservationsError
+    const { error: deleteTripError } = await client.from('trips').delete().eq('id', trip.id)
+    if (deleteTripError) throw deleteTripError
+  }
+})
+
+test('paymentStatus "to_pay" and "unknown" both leave Paid unchecked with no highlight', async ({ page, registerTrip }) => {
+  await page.route('https://maps.googleapis.com/**', (route) => route.abort())
+  await page.route('**/api/extract-reservation', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        status: 'ok',
+        result: {
+          type: 'activity',
+          staySubtype: null,
+          transportSubtype: null,
+          transportMode: null,
+          name: 'Cooking Class',
+          startAddress: 'Osaka, Japan',
+          endAddress: null,
+          startDateTime: null,
+          endDateTime: null,
+          confirmationNumber: null,
+          price: { amount: 70, currency: 'EUR' },
+          priceBasis: null,
+          priceQuantity: null,
+          paymentStatus: 'to_pay',
+        },
+      }),
+    }),
+  )
+
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'My Trips' })).toBeVisible()
+  const client = await authenticatedClientFor(page)
+  const runId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  const trip = await setUpExtractionTrip(client, `E2E payment-to-pay ${runId}`)
+  registerTrip(client, trip.id)
+
+  try {
+    await page.goto(`/trips/${trip.id}`)
+    await page.getByRole('button', { name: 'Import confirmation' }).click()
+    await page.getByLabel('Confirmation email or booking text').fill('Cooking class in Osaka, 70 EUR, pay at the venue.')
+    await page.getByRole('button', { name: 'Extract' }).click()
+
+    await expect(page.getByRole('heading', { name: 'Add Reservation' })).toBeVisible()
+    // Default basis for an Activity (per_person) shows plainly, no highlight either way.
+    await expect(page.getByLabel('Price applies to')).toHaveValue('per_person')
+    await expect(page.getByText('Default for this type')).toBeVisible()
+    await expect(page.getByText(/From the document/)).toHaveCount(0)
+
+    await page.getByRole('radio', { name: 'Booked' }).click()
+    await expect(page.getByRole('checkbox', { name: 'Paid' })).not.toBeChecked()
+    await expect(page.getByText(/From the document/)).toHaveCount(0)
+  } finally {
+    const { error: deleteTripError } = await client.from('trips').delete().eq('id', trip.id)
+    if (deleteTripError) throw deleteTripError
+  }
+})
+
+test('a restaurant confirmation extracted as type "meal" opens the same Add sheet already on Meal', async ({
+  page,
+  registerTrip,
+}) => {
+  await page.route('https://maps.googleapis.com/**', (route) => route.abort())
+  await page.route('**/api/extract-reservation', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        status: 'ok',
+        result: {
+          type: 'meal',
+          staySubtype: null,
+          transportSubtype: null,
+          transportMode: null,
+          name: 'Sushi Dai',
+          startAddress: 'Tsukiji, Tokyo, Japan',
+          endAddress: null,
+          startDateTime: '2026-08-13T19:00:00',
+          endDateTime: null,
+          confirmationNumber: 'TF1234',
+          price: { amount: 120, currency: 'EUR' },
+          priceBasis: 'per_person',
+          priceQuantity: 2,
+          paymentStatus: 'unknown',
+        },
+      }),
+    }),
+  )
+
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'My Trips' })).toBeVisible()
+  const client = await authenticatedClientFor(page)
+  const runId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  const trip = await setUpExtractionTrip(client, `E2E meal extraction ${runId}`)
+  registerTrip(client, trip.id)
+
+  try {
+    await page.goto(`/trips/${trip.id}`)
+    await page.getByRole('button', { name: 'Import confirmation' }).click()
+    await page
+      .getByLabel('Confirmation email or booking text')
+      .fill('TheFork: your table for 2 at Sushi Dai, Tsukiji, Aug 13 2026 19:00 is confirmed. Ref TF1234.')
+    await page.getByRole('button', { name: 'Extract' }).click()
+
+    await expect(page.getByRole('heading', { name: 'Add Reservation' })).toBeVisible()
+    await expect(page.getByText('Meal', { exact: true }).first()).toBeVisible()
+    await expect(page.getByLabel('Name')).toHaveValue('Sushi Dai')
+    await expect(page.getByLabel('Price applies to')).toHaveValue('per_person')
+  } finally {
+    const { error: deleteTripError } = await client.from('trips').delete().eq('id', trip.id)
+    if (deleteTripError) throw deleteTripError
+  }
+})
