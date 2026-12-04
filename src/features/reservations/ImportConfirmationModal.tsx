@@ -215,6 +215,8 @@ export function ImportConfirmationModal({ tripId, onClose, onCreate }: ImportCon
         initialPaid={prefill.initialPaid}
         highlightPriceBasis={prefill.highlightPriceBasis}
         highlightPaid={prefill.highlightPaid}
+        initialStatus={prefill.initialStatus}
+        highlightStatus={prefill.highlightStatus}
         extractionNotice
         onClose={onClose}
         onCreate={onCreate}

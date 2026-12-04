@@ -135,7 +135,12 @@ export function ImportPlanModal({ tripId, onClose, onCreate, onSaveDayLocation }
   }
 
   if (activeItem && activeItem.data.kind === 'reservation') {
-    const prefill = mapExtractedReservation(activeItem.data.reservation, trip?.currency ?? null)
+    // TABI-271: a bulk plan's lines are the traveler's decided choices, not confirmed bookings
+    // the way a single-document/email extraction is — never pre-select Booked here, regardless
+    // of a confirmation number or a "paid" signal in the item's own text.
+    const prefill = mapExtractedReservation(activeItem.data.reservation, trip?.currency ?? null, {
+      inferBookedStatus: false,
+    })
     return (
       <AddReservationModal
         // Confirm all can move straight from one reservation-kind item to the next without ever
@@ -164,6 +169,8 @@ export function ImportPlanModal({ tripId, onClose, onCreate, onSaveDayLocation }
         initialPaid={prefill.initialPaid}
         highlightPriceBasis={prefill.highlightPriceBasis}
         highlightPaid={prefill.highlightPaid}
+        initialStatus={prefill.initialStatus}
+        highlightStatus={prefill.highlightStatus}
         extractionNotice
         // Never auto-submit when the extraction couldn't tell what type this is (requireTypeChoice)
         // — silently guessing a type would invent a fact the AI never actually had. Confirm all

@@ -1,5 +1,12 @@
 import type { ExtractedReservation } from '../../types/extractedReservation'
-import type { PriceBasis, ReservationType, StaySubtype, TransportMode, TransportSubtype } from '../../types/reservation'
+import type {
+  PriceBasis,
+  ReservationStatus,
+  ReservationType,
+  StaySubtype,
+  TransportMode,
+  TransportSubtype,
+} from '../../types/reservation'
 
 export interface ExtractedReservationPrefill {
   defaultType: ReservationType
@@ -25,11 +32,18 @@ export interface ExtractedReservationPrefill {
   initialPriceQuantity: number | null
   initialPaid: boolean
   // TABI-268: true only when the extraction actually filled something in (a non-null
-  // priceBasis, a stated quantity, or paymentStatus 'paid') — drives the review screen's
-  // "From the document: check it" marker. Cleared the moment the user touches the control,
-  // never recomputed afterward — see AddReservationModal.
+  // priceBasis, or a stated quantity, AND a real price to apply it to — TABI-271: a quantity
+  // with no price, e.g. "table for 4" on an unpriced restaurant booking, is a party size, not
+  // a price hint). Drives the review screen's "From the document: check it" marker. Cleared
+  // the moment the user touches the control, never recomputed afterward — see AddReservationModal.
   highlightPriceBasis: boolean
   highlightPaid: boolean
+  // TABI-271: 'booked' only when the document gave a confirmation number or a received payment
+  // — 'to_book' otherwise (same default as before this ticket). Always 'to_book' for a bulk
+  // plan's items (inferBookedStatus: false) since those are decided choices, not confirmed
+  // bookings, however this field reads.
+  initialStatus: ReservationStatus
+  highlightStatus: boolean
 }
 
 // TABI-12: maps the LLM's best-effort extraction onto the shared Add sheet's prefill props,
@@ -37,7 +51,13 @@ export interface ExtractedReservationPrefill {
 export function mapExtractedReservation(
   extracted: ExtractedReservation,
   tripCurrency: string | null,
+  options: { inferBookedStatus?: boolean } = {},
 ): ExtractedReservationPrefill {
+  // TABI-271: suppressed for ImportPlanModal's bulk-plan items — a written itinerary's lines
+  // are the traveler's decided choices, but never confirmed bookings the way a single
+  // document/email extraction is, so they always start to_book regardless of what's in them.
+  const inferBookedStatus = options.inferBookedStatus ?? true
+
   const start = splitNaiveIsoDateTime(extracted.startDateTime)
   const end = splitNaiveIsoDateTime(extracted.endDateTime)
 
@@ -51,12 +71,18 @@ export function mapExtractedReservation(
     noteLines.push(`Extracted price: ${extracted.price.amount} ${extracted.price.currency}`)
   }
 
+  const statusImpliesBooked = inferBookedStatus && (extracted.confirmationNumber !== null || extracted.paymentStatus === 'paid')
+
   return {
     defaultType: extracted.type ?? 'stay',
     requireTypeChoice: extracted.type === null,
     defaultStaySubtype: extracted.staySubtype ?? 'hotel',
     defaultTransportSubtype: extracted.transportSubtype ?? 'point_to_point',
-    defaultTransportMode: extracted.transportMode,
+    // TABI-271: a flat ("at_disposal") rental has no departure/arrival leg to classify a
+    // vehicle mode for — the prompt already says so, but the model doesn't always comply
+    // (confirmed: a flat car-rental text returned transportMode "car" anyway). Enforced here
+    // in code as the safety net, independent of the prompt's own wording.
+    defaultTransportMode: extracted.transportSubtype === 'at_disposal' ? null : extracted.transportMode,
     initialName: extracted.name,
     initialStartAddressText: extracted.startAddress,
     initialEndAddressText: extracted.endAddress,
@@ -76,8 +102,12 @@ export function mapExtractedReservation(
     initialPriceBasis: extracted.priceBasis ?? null,
     initialPriceQuantity: extracted.priceQuantity ?? null,
     initialPaid: extracted.paymentStatus === 'paid',
-    highlightPriceBasis: extracted.priceBasis != null || (extracted.priceQuantity != null && extracted.priceQuantity > 1),
+    highlightPriceBasis:
+      extracted.price !== null &&
+      (extracted.priceBasis != null || (extracted.priceQuantity != null && extracted.priceQuantity > 1)),
     highlightPaid: extracted.paymentStatus === 'paid',
+    initialStatus: statusImpliesBooked ? 'booked' : 'to_book',
+    highlightStatus: statusImpliesBooked,
   }
 }
 

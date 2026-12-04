@@ -162,6 +162,11 @@ interface AddReservationModalProps {
   initialPaid?: boolean
   highlightPriceBasis?: boolean
   highlightPaid?: boolean
+  // TABI-271: pre-selects Booked when the document gave a confirmation number or a received
+  // payment — undefined/absent (every manual-entry caller, and ImportPlanModal's bulk-plan
+  // items, which are decided choices but not confirmed bookings) keeps the plain to_book start.
+  initialStatus?: ReservationStatus
+  highlightStatus?: boolean
   extractionNotice?: boolean
   /**
    * TABI-210: "Confirm all" fast path from ImportPlanModal's bulk-review screen — fires the same
@@ -214,6 +219,8 @@ export function AddReservationModal({
   initialPaid = false,
   highlightPriceBasis = false,
   highlightPaid = false,
+  initialStatus = 'to_book',
+  highlightStatus = false,
   extractionNotice = false,
   autoSubmit = false,
   suggestDefaultName = true,
@@ -242,7 +249,14 @@ export function AddReservationModal({
   // field, sub-type changes stop overwriting it — mirrors the "only while untouched" guard
   // used for the start-date/location prefills below.
   const [nameManuallyEdited, setNameManuallyEdited] = useState(Boolean(initialName))
-  const [status, setStatus] = useState<ReservationStatus>('to_book')
+  const [status, setStatusRaw] = useState<ReservationStatus>(initialStatus)
+  // TABI-271: the review screen's "From the document: check it" marker on the status picker —
+  // same clear-on-first-edit pattern as the price-basis/Paid highlights above.
+  const [statusHighlighted, setStatusHighlighted] = useState(highlightStatus)
+  function setStatus(value: ReservationStatus) {
+    setStatusRaw(value)
+    setStatusHighlighted(false)
+  }
   const [bookByDate, setBookByDate] = useState('')
   const [startAddress, setStartAddress] = useState(
     () => initialStartPlace?.formattedAddress ?? initialStartAddressText ?? '',
@@ -1024,6 +1038,9 @@ export function AddReservationModal({
           <div>
             <p className="mb-1 text-sm font-medium text-slate-700">{strings.addReservation.statusLabel}</p>
             <StatusPicker value={status} onChange={setStatus} />
+            {statusHighlighted && (
+              <p className="mt-1 text-xs font-medium text-teal-700">{strings.addReservation.extractedHighlightMarker(null)}</p>
+            )}
           </div>
         )}
 

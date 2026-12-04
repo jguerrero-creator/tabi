@@ -83,6 +83,10 @@ test('pasted confirmation text is extracted, shown for review, and saved as a re
     // (both labels now contain the substring "Price").
     await expect(page.getByRole('spinbutton', { name: /^Price/ })).toHaveValue('450')
     await expect(page.getByLabel('Confirmation number')).toHaveValue('ABC123')
+    // TABI-271: a confirmation number pre-selects Booked (not the plain to_book default) and
+    // highlights the status control — the user still has the final say.
+    await expect(page.getByRole('radio', { name: 'Booked' })).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByText('From the document: check it')).toBeVisible()
 
     // Correct one extracted field, as the ticket's spec requires the user be able to.
     await page.getByLabel('Name').fill('Hotel Sakura Kyoto (corrected)')
@@ -108,7 +112,8 @@ test('pasted confirmation text is extracted, shown for review, and saved as a re
     expect(created.confirmation_number).toBe('ABC123')
     expect(created.price_amount).toBe(450)
     expect(created.price_currency).toBe('EUR')
-    expect(created.status).toBe('to_book')
+    // TABI-271: pre-selected Booked because this mock carries a confirmation number.
+    expect(created.status).toBe('booked')
     // 2026-08-10 15:00 JST (UTC+9) => 2026-08-10T06:00:00Z
     expect(created.start_at).toBe('2026-08-10T06:00:00+00:00')
     // 2026-08-13 11:00 JST (UTC+9) => 2026-08-13T02:00:00Z
@@ -514,17 +519,20 @@ test('priceBasis "group" and paymentStatus "paid" pre-fill and highlight the rev
     await expect(page.getByLabel('Price applies to')).toHaveValue('group')
     await expect(page.getByText('From the document: check it — mentions 3 people')).toBeVisible()
 
-    // Paid is hidden behind the default to_book status until the reviewer confirms it's booked.
-    await expect(page.getByText('Paid', { exact: true })).toHaveCount(0)
-    await page.getByRole('radio', { name: 'Booked' }).click()
+    // TABI-271: paymentStatus "paid" alone (no confirmation number in this mock) pre-selects
+    // Booked, so Paid is immediately visible and checked, with its own highlight — no manual
+    // status click needed, unlike before this fix.
+    await expect(page.getByRole('radio', { name: 'Booked' })).toHaveAttribute('aria-checked', 'true')
     const paidCheckbox = page.getByRole('checkbox', { name: 'Paid' })
     await expect(paidCheckbox).toBeChecked()
-    await expect(page.getByText('From the document: check it', { exact: true })).toBeVisible()
+    // Two separate "From the document: check it" markers right now — status and Paid both.
+    await expect(page.getByText('From the document: check it', { exact: true })).toHaveCount(2)
 
-    // Editing the basis clears ITS highlight but not Paid's — never overwritten, independent controls.
+    // Editing the basis clears ITS OWN highlight but not status's or Paid's — never overwritten,
+    // independent controls.
     await page.getByLabel('Price applies to').selectOption('per_person')
     await expect(page.getByText('From the document: check it — mentions 3 people')).toHaveCount(0)
-    await expect(page.getByText('From the document: check it', { exact: true })).toBeVisible()
+    await expect(page.getByText('From the document: check it', { exact: true })).toHaveCount(2)
     await expect(paidCheckbox).toBeChecked()
 
     const [insertResponse] = await Promise.all([
@@ -652,6 +660,10 @@ test('a restaurant confirmation extracted as type "meal" opens the same Add shee
     await expect(page.getByText('Meal', { exact: true }).first()).toBeVisible()
     await expect(page.getByLabel('Name')).toHaveValue('Sushi Dai')
     await expect(page.getByLabel('Price applies to')).toHaveValue('per_person')
+    // TABI-271: the confirmation number alone ("Ref TF1234") pre-selects Booked for a Meal too,
+    // even though paymentStatus is "unknown" here — either signal is enough on its own.
+    await expect(page.getByRole('radio', { name: 'Booked' })).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByRole('checkbox', { name: 'Paid' })).not.toBeChecked()
   } finally {
     const { error: deleteTripError } = await client.from('trips').delete().eq('id', trip.id)
     if (deleteTripError) throw deleteTripError

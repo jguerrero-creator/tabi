@@ -149,6 +149,8 @@ export function PendingImportsSection({
           initialPaid={prefill.initialPaid}
           highlightPriceBasis={prefill.highlightPriceBasis}
           highlightPaid={prefill.highlightPaid}
+          initialStatus={prefill.initialStatus}
+          highlightStatus={prefill.highlightStatus}
           extractionNotice
           onClose={() => setReviewing(null)}
           onCreate={async (input) => {
