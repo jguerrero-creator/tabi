@@ -170,28 +170,29 @@ export function BudgetMenuScreen() {
             {!isEmpty && (
               <section className="rounded-xl bg-teal-700 px-4 py-5 text-white">
                 <p className="text-xs font-medium uppercase tracking-wide text-teal-100">
-                  {strings.budgetMenu.totalLabel}
+                  {strings.budgetMenu.groupTotalLabel}
                 </p>
-                {/* TABI-268: "Remaining to pay" below is often the same figure (nothing paid
-                    yet) — data-testid lets tests target the headline total unambiguously. */}
-                <p data-testid="budget-total-amount" className="mt-1 text-3xl font-semibold">
-                  {formatCurrency(summary.total, currency)}
-                </p>
-                {summary.totalPerPerson != null && (
-                  <p className="mt-0.5 text-sm text-teal-100">
-                    {strings.budgetMenu.perPersonAmount(formatCurrency(summary.totalPerPerson, currency))}
+                {/* TABI-270: the headline is the GROUP TOTAL (real cost for the whole group) —
+                    data-testid still pins this specifically, same as before. The per-person
+                    AVERAGE sits right next to it; at travelerCount<=1 the two are the same
+                    number by construction (totalPerPerson is null there), so this always
+                    shows something rather than only appearing once a 2nd traveler exists. */}
+                <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                  <p data-testid="budget-total-amount" className="text-3xl font-semibold">
+                    {formatCurrency(summary.total, currency)}
                   </p>
-                )}
-                {travelerTotals != null && (
-                  <p className="mt-0.5 text-xs text-teal-100">{strings.budgetMenu.perTravelerCaption}</p>
-                )}
+                  <p className="text-sm text-teal-100">
+                    {strings.budgetMenu.perPersonAmount(formatCurrency(summary.totalPerPerson ?? summary.total, currency))}
+                  </p>
+                </div>
+                <p className="mt-0.5 text-xs text-teal-100">{strings.budgetMenu.groupTotalCaption}</p>
                 {summary.pricedCount < summary.count && (
                   <p className="mt-1 text-xs text-teal-100">
                     {strings.budgetMenu.partialHint(summary.pricedCount, summary.count)}
                   </p>
                 )}
-                {/* TABI-268: total = paidSoFar + remainingToPay, always — shown as soon as the
-                    total card itself is, same as totalPerPerson above. */}
+                {/* TABI-268/270: total = paidSoFar + remainingToPay, always — shown as soon as
+                    the total card itself is, same as the per-person average above. */}
                 <div className="mt-3 space-y-1 border-t border-teal-600/60 pt-3">
                   <div className="flex items-center justify-between text-sm text-teal-100">
                     <span>{strings.budgetMenu.paidSoFarLabel}</span>
@@ -201,11 +202,11 @@ export function BudgetMenuScreen() {
                     <span>{strings.budgetMenu.remainingToPayLabel}</span>
                     <span className="font-medium text-white">{formatCurrency(summary.remainingToPay, currency)}</span>
                   </div>
-                  {summary.remainingPerPerson != null && (
-                    <p className="text-xs text-teal-100">
-                      {strings.budgetMenu.remainingPerPersonAmount(formatCurrency(summary.remainingPerPerson, currency))}
-                    </p>
-                  )}
+                  <p className="text-xs text-teal-100">
+                    {strings.budgetMenu.remainingPerPersonAmount(
+                      formatCurrency(summary.remainingPerPerson ?? summary.remainingToPay, currency),
+                    )}
+                  </p>
                 </div>
               </section>
             )}
@@ -216,9 +217,17 @@ export function BudgetMenuScreen() {
                   {travelerTotals.map((traveler) => (
                     <li key={traveler.travelerId} className="flex items-center justify-between gap-3 px-4 py-3">
                       <p className="min-w-0 truncate text-sm font-medium text-slate-900">{traveler.name}</p>
-                      <p className="shrink-0 text-sm font-semibold text-slate-900">
-                        {formatCurrency(traveler.total, currency)}
-                      </p>
+                      <div className="shrink-0 text-right">
+                        <p className="text-sm font-semibold text-slate-900">
+                          {formatCurrency(traveler.total, currency)}
+                        </p>
+                        <p className="text-xs text-slate-500">
+                          {strings.budgetMenu.travelerPaidRemaining(
+                            formatCurrency(traveler.paid, currency),
+                            formatCurrency(traveler.remaining, currency),
+                          )}
+                        </p>
+                      </div>
                     </li>
                   ))}
                 </MenuSection>

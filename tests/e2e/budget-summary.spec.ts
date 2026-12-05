@@ -75,9 +75,12 @@ test('budget screen sums prices by category and flags partially-priced trips', a
     await page.goto(`/trips/${trip.id}/budget`)
 
     await expect(page.getByRole('heading', { name: 'Budget' })).toBeVisible()
-    await expect(page.getByText('Total entered so far')).toBeVisible()
+    // TABI-270: "Total entered so far" is gone — the headline is now "Group total".
+    await expect(page.getByText('Group total')).toBeVisible()
     // TABI-268: "Remaining to pay" shows the same figure whenever nothing's paid yet (every
-    // trip here) — data-testid pins this to the headline total specifically.
+    // trip here) — data-testid pins this to the headline total specifically. Single
+    // traveler (travelerCount=1 default), so the group total is unchanged (TABI-270 strict
+    // no-change for N=1): same $200.00 as before.
     await expect(page.getByTestId('budget-total-amount')).toHaveText('$200.00')
     await expect(page.getByText('2 of 3 reservations have a price entered')).toBeVisible()
 
@@ -150,12 +153,13 @@ test('budget screen folds the souvenirs checklist into the grand total as its ow
     await page.goto(`/trips/${trip.id}/budget`)
 
     await expect(page.getByRole('heading', { name: 'Budget' })).toBeVisible()
-    // 20 + 10 + 0 = 30, with no reservations at all contributing. Scoped to the
-    // teal total banner itself — the same $30.00 also appears on the souvenirs
-    // category row below since it's the only category in this trip.
-    const totalBanner = page.locator('section').filter({ hasText: 'Total entered so far' })
+    // 20 + 10 + 0 = 30, with no reservations at all contributing. data-testid pins this
+    // to the headline specifically — the same $30.00 also shows on the always-on
+    // per-person average (travelerCount=1, so it just echoes the total) and on the
+    // souvenirs category row below since it's the only category in this trip.
+    const totalBanner = page.locator('section').filter({ hasText: 'Group total' })
     await expect(totalBanner).toBeVisible()
-    await expect(totalBanner.getByText('$30.00')).toBeVisible()
+    await expect(page.getByTestId('budget-total-amount')).toHaveText('$30.00')
 
     // Scoped to the category list itself — "Souvenirs" is also a nav link in
     // the sidebar/bottom nav on this same screen (still present in this push).
@@ -299,7 +303,7 @@ test('budget screen shows the empty state when the trip has no reservations', as
 
     await expect(page.getByRole('heading', { name: 'Budget' })).toBeVisible()
     await expect(page.getByText('No prices entered yet')).toBeVisible()
-    await expect(page.getByText('Total entered so far')).toHaveCount(0)
+    await expect(page.getByText('Group total')).toHaveCount(0)
   } finally {
     const { error: deleteTripError } = await client.from('trips').delete().eq('id', trip.id)
     if (deleteTripError) throw deleteTripError

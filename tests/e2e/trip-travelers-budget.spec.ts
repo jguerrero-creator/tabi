@@ -2,11 +2,12 @@ import { expect, test } from './support/fixtures'
 import { authenticatedClientFor } from './support/auth'
 import { activitySeed } from './support/reservationSeeds'
 
-// TABI-263 Steps C+B'. Assigning a souvenir to a named traveler moves money between
-// the per-traveler lines without ever changing the group total ("Total entered so
-// far"), persists across reload, and the whole "By traveler" section only exists
-// with 2+ NAMED travelers — below that, Budget's output must be exactly what it was
-// before this ticket touched anything (no section, no caption, same figures).
+// TABI-263 Steps C+B', TABI-270. Assigning a souvenir to a named traveler moves money
+// between the per-traveler lines without ever changing the group total ("Group total",
+// TABI-270 — real cost for the group, not the old "Total entered so far" registry),
+// persists across reload. The "By traveler" SECTION only exists with 2+ NAMED
+// travelers (below that: no section) — but the group total/per-person average/caption
+// above it show regardless, driven by the trip's stored traveler_count alone.
 
 const START_AT = '2026-09-01T10:00:00.000Z'
 const END_AT = '2026-09-01T14:00:00.000Z'
@@ -100,18 +101,23 @@ test('assigning souvenirs to named travelers moves per-traveler totals, persists
     ])
     if (souvenirsError) throw souvenirsError
 
-    // --- Before any named travelers: no "By traveler" section at all. ---
+    // --- Before any named travelers: no "By traveler" section, but the GROUP TOTAL and
+    // its caption show regardless (TABI-270: travelerCount=2 is stored on the trip from
+    // creation, independent of how many travelers are named). ---
     await page.goto(`/trips/${trip.id}/budget`)
     await expect(page.getByRole('heading', { name: 'Budget' })).toBeVisible()
-    const totalBanner = page.locator('section').filter({ hasText: 'Total entered so far' })
-    // TABI-268: "Remaining to pay" shows the same figure here (nothing in this trip is ever
-    // marked paid) — data-testid pins every check below to the headline total specifically.
-    await expect(page.getByTestId('budget-total-amount')).toHaveText('$296.00') // 100+80+30+50+20+10+6 = 296
+    const totalBanner = page.locator('section').filter({ hasText: 'Group total' })
+    // TABI-270: G = stay 100 (group) + transport 80×2 (per_person) + activity 30×2 +
+    // manual 50×2 + souvenirs 20+10+6 (once each) = 100+160+60+100+36 = 456. Unlike the
+    // old registry sum (296), this never depends on whether anyone is named yet.
+    await expect(page.getByTestId('budget-total-amount')).toHaveText('$456.00')
     await expect(page.getByText('By traveler', { exact: true })).toHaveCount(0)
-    await expect(page.getByText('Includes shared lodging')).toHaveCount(0)
+    // The group total's own caption always shows now (TABI-270 Step B), even with 0 named
+    // travelers — it describes the group total, not the "By traveler" section.
+    await expect(totalBanner.getByText('Lodging is shared')).toBeVisible()
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.screenshot({
-      path: '/private/tmp/claude-501/-Users-julianguerrero-Documents-Tabi/ebcfc314-3f60-499b-b4ac-8b033fa8e9bd/scratchpad/screenshots/budget-no-names-unchanged-1440.png',
+      path: '/private/tmp/claude-501/-Users-julianguerrero-Documents-Tabi/1f19d00b-b7c5-4b74-82a7-ce28878cda62/scratchpad/screenshots/budget-no-names-unchanged-1440.png',
       fullPage: true,
     })
 
@@ -137,16 +143,23 @@ test('assigning souvenirs to named travelers moves per-traveler totals, persists
 
     const perTravelerSection = page.locator('section').filter({ hasText: 'By traveler' })
     await expect(perTravelerSection).toBeVisible()
-    await expect(totalBanner.getByText('Includes shared lodging and amounts entered per person.')).toBeVisible()
-    // Base = Stay/2 (50) + Transport (80) + Activity (30) + Manual (50) = 210.
-    // All 3 souvenirs (36 total) still unassigned -> 18 each. Alice = Bob = 228.
+    await expect(totalBanner.getByText('Lodging is shared')).toBeVisible()
+    // Base = Stay/2 (50) + Transport (80) + Activity (30) + Manual (50) = 210 — the
+    // per-traveler `total` formula is untouched by TABI-270 (only the group banner's
+    // OWN total changed meaning). All 3 souvenirs (36 total) still unassigned -> 18
+    // each. Alice = Bob = 228. Nothing in this trip is ever marked paid, so each
+    // traveler's own "Paid" is $0.00 and "Remaining" equals their total.
     const aliceRow = perTravelerSection.getByRole('listitem').filter({ hasText: 'Alice' })
     const bobRow = perTravelerSection.getByRole('listitem').filter({ hasText: 'Bob' })
-    await expect(aliceRow.getByText('$228.00')).toBeVisible()
-    await expect(bobRow.getByText('$228.00')).toBeVisible()
+    // exact:true — the row's own "Paid $0.00 · Remaining $228.00" line also contains
+    // "$228.00" as a substring, which would otherwise collide in strict mode.
+    await expect(aliceRow.getByText('$228.00', { exact: true })).toBeVisible()
+    await expect(bobRow.getByText('$228.00', { exact: true })).toBeVisible()
+    await expect(aliceRow.getByText('Paid $0.00 · Remaining $228.00')).toBeVisible()
+    await expect(bobRow.getByText('Paid $0.00 · Remaining $228.00')).toBeVisible()
     await expect(page.getByText('Assigning a souvenir moves money between travelers')).toBeVisible()
     // The group total itself never moves because of any of this.
-    await expect(page.getByTestId('budget-total-amount')).toHaveText('$296.00')
+    await expect(page.getByTestId('budget-total-amount')).toHaveText('$456.00')
 
     // --- Assign souvenir A (20) to Alice: moves 10 from Bob to Alice (half of 20). ---
     await page.getByRole('button', { name: /Souvenirs/ }).click()
@@ -157,23 +170,26 @@ test('assigning souvenirs to named travelers moves per-traveler totals, persists
       souvenirARow.getByLabel('Counts in the budget of').selectOption({ label: 'Alice' }),
     ])
     // Alice: 210 + 20 (her own) + 8 (her half of the remaining 16 unassigned) = 238.
-    // Bob: 210 + 0 + 8 = 218. Sum unchanged: 238+218 = 456 = 2*210 + 36.
-    await expect(aliceRow.getByText('$238.00')).toBeVisible()
-    await expect(bobRow.getByText('$218.00')).toBeVisible()
-    await expect(page.getByTestId('budget-total-amount')).toHaveText('$296.00') // still unchanged
+    // Bob: 210 + 0 + 8 = 218. Sum unchanged: 238+218 = 456 = 2*210 + 36. Still nothing
+    // paid, so Remaining tracks each total exactly.
+    await expect(aliceRow.getByText('$238.00', { exact: true })).toBeVisible()
+    await expect(bobRow.getByText('$218.00', { exact: true })).toBeVisible()
+    await expect(aliceRow.getByText('Paid $0.00 · Remaining $238.00')).toBeVisible()
+    await expect(bobRow.getByText('Paid $0.00 · Remaining $218.00')).toBeVisible()
+    await expect(page.getByTestId('budget-total-amount')).toHaveText('$456.00') // still unchanged
 
     await page.screenshot({
-      path: '/private/tmp/claude-501/-Users-julianguerrero-Documents-Tabi/ebcfc314-3f60-499b-b4ac-8b033fa8e9bd/scratchpad/screenshots/budget-per-traveler-assigned-1440.png',
+      path: '/private/tmp/claude-501/-Users-julianguerrero-Documents-Tabi/1f19d00b-b7c5-4b74-82a7-ce28878cda62/scratchpad/screenshots/budget-per-traveler-assigned-1440.png',
       fullPage: true,
     })
     await page.setViewportSize({ width: 390, height: 844 })
     await page.screenshot({
-      path: '/private/tmp/claude-501/-Users-julianguerrero-Documents-Tabi/ebcfc314-3f60-499b-b4ac-8b033fa8e9bd/scratchpad/screenshots/budget-per-traveler-assigned-390.png',
+      path: '/private/tmp/claude-501/-Users-julianguerrero-Documents-Tabi/1f19d00b-b7c5-4b74-82a7-ce28878cda62/scratchpad/screenshots/budget-per-traveler-assigned-390.png',
       fullPage: true,
     })
     await page.setViewportSize({ width: 320, height: 568 })
     await page.screenshot({
-      path: '/private/tmp/claude-501/-Users-julianguerrero-Documents-Tabi/ebcfc314-3f60-499b-b4ac-8b033fa8e9bd/scratchpad/screenshots/budget-per-traveler-assigned-320.png',
+      path: '/private/tmp/claude-501/-Users-julianguerrero-Documents-Tabi/1f19d00b-b7c5-4b74-82a7-ce28878cda62/scratchpad/screenshots/budget-per-traveler-assigned-320.png',
       fullPage: true,
     })
     await page.setViewportSize({ width: 1440, height: 900 })
@@ -182,8 +198,12 @@ test('assigning souvenirs to named travelers moves per-traveler totals, persists
     await page.reload()
     await expect(page.getByRole('heading', { name: 'Budget' })).toBeVisible()
     const perTravelerSectionAfterReload = page.locator('section').filter({ hasText: 'By traveler' })
-    await expect(perTravelerSectionAfterReload.getByRole('listitem').filter({ hasText: 'Alice' }).getByText('$238.00')).toBeVisible()
-    await expect(perTravelerSectionAfterReload.getByRole('listitem').filter({ hasText: 'Bob' }).getByText('$218.00')).toBeVisible()
+    await expect(
+      perTravelerSectionAfterReload.getByRole('listitem').filter({ hasText: 'Alice' }).getByText('$238.00', { exact: true }),
+    ).toBeVisible()
+    await expect(
+      perTravelerSectionAfterReload.getByRole('listitem').filter({ hasText: 'Bob' }).getByText('$218.00', { exact: true }),
+    ).toBeVisible()
     await page.getByRole('button', { name: /Souvenirs/ }).click()
     const checklistAfterReload = page.getByRole('list', { name: 'Souvenirs checklist' })
     await expect(
@@ -205,7 +225,7 @@ test('assigning souvenirs to named travelers moves per-traveler totals, persists
     await expect(page.getByRole('heading', { name: 'Budget' })).toBeVisible()
     await expect(page.getByText('By traveler', { exact: true })).toHaveCount(0)
     // Deleting a traveler never touches the stored traveler_count or the group total.
-    await expect(page.getByTestId('budget-total-amount')).toHaveText('$296.00')
+    await expect(page.getByTestId('budget-total-amount')).toHaveText('$456.00')
     const { data: tripRowAfterDelete } = await client.from('trips').select('traveler_count').eq('id', trip.id).single()
     expect(tripRowAfterDelete?.traveler_count).toBe(2)
     // Bob's souvenir assignment (he had none) is moot; souvenir A's traveler_id was
@@ -215,7 +235,7 @@ test('assigning souvenirs to named travelers moves per-traveler totals, persists
     expect(souvenirARowDb?.traveler_id).not.toBeNull()
 
     await page.screenshot({
-      path: '/private/tmp/claude-501/-Users-julianguerrero-Documents-Tabi/ebcfc314-3f60-499b-b4ac-8b033fa8e9bd/scratchpad/screenshots/budget-per-traveler-nonames-1440.png',
+      path: '/private/tmp/claude-501/-Users-julianguerrero-Documents-Tabi/1f19d00b-b7c5-4b74-82a7-ce28878cda62/scratchpad/screenshots/budget-per-traveler-nonames-1440.png',
       fullPage: true,
     })
   } finally {

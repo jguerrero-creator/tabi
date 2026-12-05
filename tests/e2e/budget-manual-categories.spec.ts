@@ -136,10 +136,13 @@ test('a trip with only a manual category shows its total instead of the empty st
 
     await expect(page.getByRole('heading', { name: 'Budget' })).toBeVisible()
     await expect(page.getByText('No prices entered yet')).toHaveCount(0)
-    await expect(page.getByText('Total entered so far')).toBeVisible()
-    // TABI-268: total banner's headline + its own "Remaining to pay" (same figure, nothing
-    // paid) + the single category row.
-    await expect(page.getByText('$60.00')).toHaveCount(3)
+    // TABI-270: "Total entered so far" is gone — the headline is now "Group total".
+    await expect(page.getByText('Group total')).toBeVisible()
+    // TABI-270: at travelerCount=1 the per-person average and remaining/person lines
+    // always show too (equal to the group figures they echo) — banner headline + its
+    // own per-person average + "Remaining to pay" + its own remaining/person, plus the
+    // single category row = 5.
+    await expect(page.getByText('$60.00')).toHaveCount(5)
     // No reservations, so the reservation-derived "By category" section stays hidden.
     await expect(page.getByText('By category')).toHaveCount(0)
   } finally {

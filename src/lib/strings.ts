@@ -484,7 +484,10 @@ export const strings = {
     errorLoading: 'Could not load this trip.',
     emptyTitle: 'No prices entered yet',
     emptyBody: 'Add a price to your reservations, or add a manual category, to see your budget here.',
-    totalLabel: 'Total entered so far',
+    // TABI-270: the headline is now the GROUP TOTAL (real cost for the whole group),
+    // not a ledger — "Total entered so far" is gone for good.
+    groupTotalLabel: 'Group total',
+    groupTotalCaption: 'Lodging is shared; other amounts are counted per person for each traveler.',
     // TABI-268: the three headline figures always add up (total = paidSoFar + remainingToPay).
     paidSoFarLabel: 'Paid so far',
     remainingToPayLabel: 'Remaining to pay',
@@ -506,11 +509,11 @@ export const strings = {
     edit: 'Edit',
     delete: 'Delete',
     errorGeneric: 'Could not save this category. Please try again.',
-    // TABI-263 Step B' — only shown with 2+ named travelers; the group total above
-    // keeps its exact existing formula either way (decision: "no change" below 2 names).
-    perTravelerCaption: 'Includes shared lodging and amounts entered per person.',
+    // TABI-263 Step B', TABI-270 Step B — only the section itself is gated on 2+ named
+    // travelers; the group total's own caption (groupTotalCaption above) always shows.
     perTravelerSectionLabel: 'By traveler',
     perTravelerExplainer: 'Assigning a souvenir moves money between travelers — it never changes the group total.',
+    travelerPaidRemaining: (paid: string, remaining: string) => `Paid ${paid} · Remaining ${remaining}`,
     // Step 6: a reservation type Budget hasn't been updated for yet (BudgetSummary.other) — always
     // empty today, but keeps a future type from silently vanishing from the totals.
     otherLabel: 'Other',
