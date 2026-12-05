@@ -14,19 +14,24 @@ function makeReservation(
   type: string,
   priceAmount: number,
   currency = 'USD',
-  opts: { priceBasis?: 'per_person' | 'group' | null } = {},
+  opts: { priceBasis?: 'per_person' | 'group' | null; status?: 'booked' | 'to_book' | 'decide_later'; paidAt?: string | null } = {},
 ) {
   reservationSeq += 1
   return {
     id: `r${reservationSeq}`,
     trip_id: 't1',
     type,
-    status: 'booked',
+    status: opts.status ?? 'booked',
     name: `Reservation ${reservationSeq}`,
     price_amount: priceAmount,
     price_currency: currency,
     price_basis: opts.priceBasis ?? null,
+    paid_at: opts.paidAt ?? null,
   } as unknown as Parameters<typeof computeTravelerBudgetSummary>[0][number]
+}
+
+function paid(reservation: ReturnType<typeof makeReservation>): ReturnType<typeof makeReservation> {
+  return { ...reservation, paid_at: '2026-01-01T00:00:00.000Z' }
 }
 
 let souvenirSeq = 0
@@ -173,4 +178,71 @@ test('no change below 2 named travelers: returns null for 0 and for 1 named trav
 
   assert.equal(computeTravelerBudgetSummary(reservations, 0, souvenirs, [], 2, 'USD'), null)
   assert.equal(computeTravelerBudgetSummary(reservations, 0, souvenirs, [makeTraveler('a', 'Alice', 0)], 2, 'USD'), null)
+})
+
+// TABI-270 ("Budget : total du groupe = coût réel"). `paid`/`remaining` are new fields
+// alongside `total` — pooled the same way (group-basis reservations split equally,
+// per_person ones in full) but filtered to paid reservations and checked souvenirs.
+// This is the ticket's own canonical control example (page
+// 42cce1de-9508-8146-979c-e4dcf5f483ab): Stay 100 (group, paid), train 80 (per_person,
+// unpaid), activity 30 (per_person, paid), souvenir 20 assigned to Alice + checked,
+// souvenir 10 unassigned + unchecked, manual Food 50 (never payable).
+test('TABI-270 worked example: paid/remaining per traveler — Alice 235/100/135, Bob 215/80/135, summing to the group paid (180) and remaining (270)', () => {
+  const reservations = [
+    paid(makeReservation('stay', 100, 'USD', { priceBasis: 'group' })),
+    makeReservation('transport', 80, 'USD', { priceBasis: 'per_person' }),
+    paid(makeReservation('activity', 30, 'USD', { priceBasis: 'per_person' })),
+  ]
+  const alice = makeTraveler('a', 'Alice', 0)
+  const bob = makeTraveler('b', 'Bob', 1)
+  const souvenirs = [makeSouvenir(20, 'a'), makeSouvenir(10, null)]
+  souvenirs[0].is_checked = true
+
+  const result = computeTravelerBudgetSummary(reservations, 50, souvenirs, [alice, bob], 2, 'USD')!
+
+  const a = result.find((t) => t.travelerId === 'a')!
+  const b = result.find((t) => t.travelerId === 'b')!
+  assert.equal(a.total, 235)
+  assert.equal(a.paid, 100)
+  assert.equal(a.remaining, 135)
+  assert.equal(b.total, 215)
+  assert.equal(b.paid, 80)
+  assert.equal(b.remaining, 135)
+  // The reconciliation invariant the ticket asks to prove: the traveller lines sum to
+  // G (450), to the group paid (180), and to the group remaining (270).
+  assert.equal(a.total + b.total, 450)
+  assert.equal(a.paid + b.paid, 180)
+  assert.equal(a.remaining + b.remaining, 270)
+})
+
+// Rounding composition: the "total" pool and the "paid" pool are each their own
+// independent largest-remainder split (a reservation that's only partially paid-off as
+// a pool, i.e. some of its group-basis siblings are paid and some aren't, must still
+// round each pool correctly on its own) — proving the two splits' remainders still
+// recombine into the exact group remaining, to the cent, not just approximately.
+test('TABI-270 EUR rounding: the total-pool and paid-pool largest-remainder splits recombine to the exact group remaining', () => {
+  const reservations = [
+    paid(makeReservation('stay', 100.01, 'EUR', { priceBasis: 'group' })),
+    makeReservation('transport', 50.02, 'EUR', { priceBasis: 'group' }), // unpaid
+  ]
+  const alice = makeTraveler('a', 'Alice', 0)
+  const bob = makeTraveler('b', 'Bob', 1)
+
+  const result = computeTravelerBudgetSummary(reservations, 0, [], [alice, bob], 2, 'EUR')!
+  const a = result.find((t) => t.travelerId === 'a')!
+  const b = result.find((t) => t.travelerId === 'b')!
+
+  // total pool = 150.03 split [75.02, 75.01]; paid pool = 100.01 split [50.01, 50.00].
+  assert.equal(a.total, 75.02)
+  assert.equal(b.total, 75.01)
+  assert.equal(a.paid, 50.01)
+  assert.equal(b.paid, 50.0)
+  // Each remaining is total − paid, same float subtraction the group-level figure
+  // uses — compare at the cent to sidestep the usual binary-float noise (25.01 vs
+  // 25.009999999999998), same convention as the sum checks below.
+  assert.equal(Math.round(a.remaining * 100), 2501)
+  assert.equal(Math.round(b.remaining * 100), 2501)
+  assert.equal(Math.round((a.total + b.total) * 100), Math.round(150.03 * 100))
+  assert.equal(Math.round((a.paid + b.paid) * 100), Math.round(100.01 * 100))
+  assert.equal(Math.round((a.remaining + b.remaining) * 100), Math.round(50.02 * 100))
 })

@@ -2,12 +2,23 @@ import { currencyMinorUnitStep } from '../../lib/currency'
 import type { Reservation } from '../../types/reservation'
 import type { SouvenirItem } from '../../types/souvenirItem'
 import type { TripTraveler } from '../../types/tripTraveler'
-import { resolvePriceBasis } from './computeBudgetSummary'
+import { isReservationPaid, resolvePriceBasis } from './computeBudgetSummary'
 
 export interface TravelerBudgetTotal {
   travelerId: string
   name: string
   total: number
+  /**
+   * TABI-270: this traveler's share of what's already paid — a paid group-basis
+   * reservation counts everyone's p/N share as paid, a paid per_person one counts
+   * the full per-person amount (it was already "his share" in `total`), a checked
+   * assigned souvenir counts fully for its owner, a checked unassigned one splits
+   * 1/N each. Summing `paid` across every traveler (named + the invisible unnamed
+   * slot, if any) always equals the group's own paidSoFar.
+   */
+  paid: number
+  /** total − paid, by construction. Summing `remaining` across every traveler equals the group's own remainingToPay. */
+  remaining: number
 }
 
 /**
@@ -28,8 +39,9 @@ export interface TravelerBudgetTotal {
  *
  * Works reservation by reservation (not category totals) because price_basis is
  * set per reservation — two Transport legs can resolve differently, which a
- * single per-category total could never represent. No "remaining to pay" per
- * traveler in this version (TABI-268) — would require knowing WHO paid.
+ * single per-category total could never represent. TABI-270 adds `paid`/
+ * `remaining` alongside `total`, pooled the same way but filtered to paid
+ * reservations and checked souvenirs — see TravelerBudgetTotal's own doc.
  *
  * effectiveN can exceed the number of NAMED travelers (Step A's reconciliation:
  * the stored traveler_count is a floor, names are optional labels on top of it).
@@ -77,14 +89,40 @@ export function computeTravelerBudgetSummary(
   }
   const unassignedShares = splitEqually(unassignedTotal, effectiveN, minorUnitStep)
 
+  // TABI-270: the "paid" tranche mirrors the pooling above, filtered to paid
+  // reservations and checked souvenirs — manual categories are never payable, so
+  // they never enter paidFlatBase (unlike flatBase, which includes them in full).
+  const paidReservations = priced.filter((reservation) => isReservationPaid(reservation))
+  const paidDividedTotal = paidReservations
+    .filter((reservation) => resolvePriceBasis(reservation) === 'group')
+    .reduce((sum, reservation) => sum + reservation.price_amount!, 0)
+  const paidFlatBase = paidReservations
+    .filter((reservation) => resolvePriceBasis(reservation) !== 'group')
+    .reduce((sum, reservation) => sum + reservation.price_amount!, 0)
+  const paidDividedShares = splitEqually(paidDividedTotal, effectiveN, minorUnitStep)
+
+  const paidAssignedByTraveler = new Map<string, number>()
+  let paidUnassignedTotal = 0
+  for (const item of souvenirItems) {
+    if (!item.is_checked) continue
+    const amount = item.amount ?? 0
+    if (item.traveler_id) {
+      paidAssignedByTraveler.set(item.traveler_id, (paidAssignedByTraveler.get(item.traveler_id) ?? 0) + amount)
+    } else {
+      paidUnassignedTotal += amount
+    }
+  }
+  const paidUnassignedShares = splitEqually(paidUnassignedTotal, effectiveN, minorUnitStep)
+
   // Named travelers occupy the first slots (in their stored position order) of the
   // effectiveN-length share arrays — any extra unnamed slot, when effectiveN exceeds
   // the number of names, is always last and therefore never displayed.
-  return namedTravelers.map((traveler, index) => ({
-    travelerId: traveler.id,
-    name: traveler.name,
-    total: dividedShares[index] + flatBase + (assignedByTraveler.get(traveler.id) ?? 0) + unassignedShares[index],
-  }))
+  return namedTravelers.map((traveler, index) => {
+    const total = dividedShares[index] + flatBase + (assignedByTraveler.get(traveler.id) ?? 0) + unassignedShares[index]
+    const paid =
+      paidDividedShares[index] + paidFlatBase + (paidAssignedByTraveler.get(traveler.id) ?? 0) + paidUnassignedShares[index]
+    return { travelerId: traveler.id, name: traveler.name, total, paid, remaining: total - paid }
+  })
 }
 
 /**

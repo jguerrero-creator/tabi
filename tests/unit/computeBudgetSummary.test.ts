@@ -151,10 +151,14 @@ test('the "Other" total also flows into the per-traveler flat base — an unknow
 })
 
 // TABI-265 ("Prix par personne ou pour tous") + TABI-268 ("marquer une dépense comme
-// payée"). resolvePriceBasis/isReservationPaid are the two rule functions everything
-// else reads. The worked example from TABI-268's "CADRAGE RENDU": 2 travelers; Stay 100
-// (group, paid); train 80 (per_person, unpaid); activity 30 (paid); souvenir 20 (checked)
-// and 10 (unchecked); manual 50 (never payable). Total 290; paid 150; remaining 140.
+// payée") + TABI-270 ("Budget : total du groupe = coût réel"). resolvePriceBasis/
+// isReservationPaid are the two rule functions everything else reads. The worked
+// example below is TABI-270's own canonical control example (ticket page
+// 42cce1de-9508-8146-979c-e4dcf5f483ab): 2 travelers; Stay 100 (group, paid); train 80
+// (per_person, unpaid); activity 30 (per_person, paid); souvenir 20 (checked) and 10
+// (unchecked); manual Food 50 (never payable, per-person: group cost = amount × N).
+// GROUP TOTAL G = 100 + 80×2 + 30×2 + 50×2 + 20 + 10 = 450; paid 180; remaining 270;
+// remaining/person 135 — matching the ticket's own figures exactly.
 
 test('resolvePriceBasis: NULL falls back to the type default (stay -> group, everything else -> per_person); an explicit value overrides it', () => {
   assert.equal(resolvePriceBasis({ type: 'stay', price_basis: null }), 'group')
@@ -174,7 +178,7 @@ test('isReservationPaid: requires paid_at AND a status other than to_book — pa
   assert.equal(isReservationPaid({ status: 'to_book', paid_at: '2026-01-01T00:00:00.000Z' }), false)
 })
 
-test('worked example: Stay 100 paid (group), train 80 unpaid (per_person), activity 30 paid, souvenirs 20 checked + 10 unchecked, manual 50 -> total 290, paid 150, remaining 140', () => {
+test('TABI-270 worked example: Stay 100 paid (group), train 80 unpaid (per_person), activity 30 paid (per_person), souvenirs 20 checked + 10 unchecked, manual Food 50 -> G 450, paid 180, remaining 270, remaining/person 135', () => {
   const reservations = [
     paid(makeReservation('stay', 100, 'USD', { priceBasis: 'group' })),
     makeReservation('transport', 80, 'USD', { priceBasis: 'per_person' }),
@@ -185,14 +189,18 @@ test('worked example: Stay 100 paid (group), train 80 unpaid (per_person), activ
 
   const summary = computeBudgetSummary(reservations, manual, 2, 'USD', souvenirs)
 
-  assert.equal(summary.total, 290)
-  assert.equal(summary.paidSoFar, 150)
-  assert.equal(summary.remainingToPay, 140)
+  // G = stay 100 (group, as-is) + train 80×2 (per_person, group cost) + activity 30×2
+  // + manual 50×2 + souvenirs 20+10 (once each) = 100+160+60+100+30 = 450.
+  assert.equal(summary.total, 450)
+  // paid = stay 100 (full, group) + activity 60 (its full group cost, paid) + checked souvenir 20 = 180.
+  assert.equal(summary.paidSoFar, 180)
+  assert.equal(summary.remainingToPay, 270)
   assert.equal(summary.total, summary.paidSoFar + summary.remainingToPay) // the invariant
-  assert.equal(summary.remainingPerPerson, 140) // Stay already fully paid -> nothing left to divide
+  assert.equal(summary.totalPerPerson, 225)
+  assert.equal(summary.remainingPerPerson, 135) // plain average: 270 / 2
 })
 
-test('same example with the Stay UNPAID: remaining jumps to 240, and remaining per person is 190 (50+80+10+50) — NOT 240/2=120', () => {
+test('same example with the Stay UNPAID: G unchanged at 450, paid drops to 80 (activity + checked souvenir only), remaining 370, remaining/person 185', () => {
   const reservations = [
     makeReservation('stay', 100, 'USD', { priceBasis: 'group' }), // unpaid this time
     makeReservation('transport', 80, 'USD', { priceBasis: 'per_person' }),
@@ -203,14 +211,14 @@ test('same example with the Stay UNPAID: remaining jumps to 240, and remaining p
 
   const summary = computeBudgetSummary(reservations, manual, 2, 'USD', souvenirs)
 
-  assert.equal(summary.total, 290)
-  assert.equal(summary.paidSoFar, 50) // only the activity + checked souvenir
-  assert.equal(summary.remainingToPay, 240)
+  assert.equal(summary.total, 450) // the group total never depends on what's paid
+  assert.equal(summary.paidSoFar, 80) // activity's 60 (group cost) + checked souvenir 20
+  assert.equal(summary.remainingToPay, 370)
   assert.equal(summary.total, summary.paidSoFar + summary.remainingToPay)
-  assert.equal(summary.remainingPerPerson, 190) // Stay's 100 remaining IS divided: 50 + 80 + 10 + 50
+  assert.equal(summary.remainingPerPerson, 185) // plain average: 370 / 2
 })
 
-test('same example with the train as "group" instead of per_person, unpaid: totals 290/150/140 unchanged, remaining per person drops from 140 to 100 — price_basis changes who owes what, never a group total', () => {
+test('same example with the train as "group" instead of per_person, unpaid: G drops to 370 (train no longer ×N), paid 180 unchanged, remaining 190, remaining/person 95', () => {
   const reservations = [
     paid(makeReservation('stay', 100, 'USD', { priceBasis: 'group' })),
     makeReservation('transport', 80, 'USD', { priceBasis: 'group' }), // was per_person, now group, still unpaid
@@ -221,12 +229,12 @@ test('same example with the train as "group" instead of per_person, unpaid: tota
 
   const summary = computeBudgetSummary(reservations, manual, 2, 'USD', souvenirs)
 
-  assert.equal(summary.total, 290)
-  assert.equal(summary.paidSoFar, 150)
-  assert.equal(summary.remainingToPay, 140)
-  // Only the per-person split changes: the unpaid 80 train now divides (40) instead of
-  // counting in full (80) -> 0 (stay, paid) + 40 (train/2) + 0 (activity, paid) + 10 + 50 = 100.
-  assert.equal(summary.remainingPerPerson, 100)
+  // G = stay 100 + train 80 (now 'group', raw, NOT ×2) + activity 60 + manual 100 + souvenirs 30 = 370.
+  assert.equal(summary.total, 370)
+  // paid = stay 100 (full) + activity 60 (full group cost) + checked souvenir 20 = 180 (train stays unpaid either way).
+  assert.equal(summary.paidSoFar, 180)
+  assert.equal(summary.remainingToPay, 190)
+  assert.equal(summary.remainingPerPerson, 95) // plain average: 190 / 2
 })
 
 test('a checked souvenir counts as paid with no new column; an unchecked one does not', () => {
@@ -255,36 +263,95 @@ test('Paid hidden-for-to_book in practice: a reservation with paid_at set but st
   assert.equal(summary.remainingToPay, 40)
 })
 
-test('STRICT NO-CHANGE: with price_basis and paid_at NULL everywhere, every existing figure (totals, per person, per category, per traveler, souvenir share) equals the pre-TABI-265/268 computation', () => {
+// TABI-270 Step A, test 2: "STRICT NO-CHANGE for N = 1: every figure equals the old
+// computation on the same data (with 1 traveler, group cost = the amount)." Note this
+// guarantee is deliberately NOT extended to N > 1 by this ticket — the whole point of
+// TABI-270 is that N > 1 figures DO change (see the worked-example tests above) — so
+// this replaces the old (pre-TABI-270) "STRICT NO-CHANGE" test, which asserted N=2
+// figures that this ticket intentionally revokes.
+test('TABI-270 STRICT NO-CHANGE for N=1: every group-level figure equals the pre-TABI-270 (raw-registry) computation', () => {
   const reservations = [
-    makeReservation('stay', 399_697, 'JPY'),
-    makeReservation('transport', 208_108.82, 'JPY'),
+    paid(makeReservation('stay', 399_697, 'JPY', { priceBasis: 'group' })),
+    makeReservation('transport', 208_108.82, 'JPY', { priceBasis: 'per_person' }),
     makeReservation('activity', 50_000, 'JPY'),
+  ]
+  const souvenirs = [makeSouvenir(4250, true), makeSouvenir(1000, false)]
+  const manual = [makeManualCategory(100_000)]
+
+  const summary = computeBudgetSummary(reservations, manual, 1, 'JPY', souvenirs)
+
+  // At N=1, groupCost(r) === price_amount regardless of basis (group or per_person),
+  // so every category total is the plain raw price — unaffected by TABI-270.
+  assert.equal(summary.categories.find((c) => c.type === 'stay')!.total, 399_697)
+  assert.equal(summary.categories.find((c) => c.type === 'transport')!.total, 208_108.82)
+  assert.equal(summary.categories.find((c) => c.type === 'activity')!.total, 50_000)
+  assert.equal(summary.categories.find((c) => c.type === 'stay')!.perPersonTotal, null)
+  assert.equal(summary.categories.find((c) => c.type === 'transport')!.perPersonTotal, null)
+  const expectedTotal = 399_697 + 208_108.82 + 50_000 + 100_000 + 4250 + 1000
+  assert.equal(summary.total, expectedTotal)
+  assert.equal(summary.totalPerPerson, null)
+  const expectedPaid = 399_697 + 4250 // paid stay (group cost = raw price) + the checked souvenir
+  assert.equal(summary.paidSoFar, expectedPaid)
+  assert.equal(summary.remainingToPay, expectedTotal - expectedPaid)
+  assert.equal(summary.remainingPerPerson, null)
+})
+
+// TABI-270 Step A, test 3: N=3 with only 2 named travelers (an invisible 3rd slot still
+// holds a real share); an unassigned souvenir pool of exactly zero (every souvenir
+// assigned); a to_book reservation that still has paid_at set from before (kept, per
+// CLAUDE.md's "never erase silently" rule, but excluded from paidSoFar because its
+// status is to_book); an explicit 'group' Transport leg (never multiplied by N); and
+// a manual category (counted ×N in the group total, in full per traveler, never paid).
+// Verifies the group/per-traveler invariant holds even with the invisible slot folded
+// back in by hand: summing ALL THREE slots' total/paid/remaining reproduces the
+// group-level G/paidSoFar/remainingToPay exactly.
+test('TABI-270 N=3 scenario: unassigned pool of zero, a kept-but-unpaid to_book reservation, a "group" Transport leg, and manual ×N — group and per-traveler figures reconcile', () => {
+  const reservations = [
+    paid(makeReservation('stay', 299_997, 'JPY', { priceBasis: 'group' })), // default group, paid
+    makeReservation('transport', 100_003, 'JPY', { priceBasis: 'group' }), // explicit group, unpaid
+    paid(makeReservation('activity', 50_001, 'JPY')), // default per_person, paid
+    // to_book with paid_at kept from an earlier state — never counts as paid while to_book.
+    makeReservation('meal', 12_345, 'JPY', { status: 'to_book', paidAt: '2026-01-01T00:00:00.000Z' }),
   ]
   const alice = makeTraveler('a', 'Alice', 0)
   const bob = makeTraveler('b', 'Bob', 1)
-  const souvenirs = [makeSouvenir(4250, false), makeSouvenir(1000, false)]
-  const manual = [makeManualCategory(100_000)]
+  // Every souvenir assigned — unassigned pool is exactly 0. Alice's is checked (paid),
+  // Bob's isn't (so his "total" still includes it, but his "paid" doesn't).
+  const souvenirs = [
+    { ...makeSouvenir(9_000, true), traveler_id: 'a' },
+    { ...makeSouvenir(3_000, false), traveler_id: 'b' },
+  ]
+  const manual = [makeManualCategory(40_000)]
 
-  const summary = computeBudgetSummary(reservations, manual, 2, 'JPY', souvenirs)
-  const travelerTotals = computeTravelerBudgetSummary(reservations, summary.manualTotal, souvenirs, [alice, bob], 2, 'JPY')!
+  const summary = computeBudgetSummary(reservations, manual, 3, 'JPY', souvenirs)
+  // G = 299,997 (group) + 100,003 (group, NOT ×3) + 50,001×3 + 40,000×3 (manual) + 12,000 (souvenirs, once each).
+  assert.equal(summary.total, 719_038)
+  // Paid = stay 299,997 (full) + activity 150,003 (its full group cost) + Alice's checked souvenir 9,000.
+  // Transport stays unpaid; the to_book meal is excluded despite its paid_at; Bob's
+  // unchecked souvenir doesn't count either.
+  assert.equal(summary.paidSoFar, 459_000)
+  assert.equal(summary.remainingToPay, 260_038)
 
-  // Pre-existing fields, same formula as before TABI-265/268 touched anything.
-  assert.equal(summary.categories.find((c) => c.type === 'stay')!.perPersonTotal, 399_697 / 2)
-  assert.equal(summary.categories.find((c) => c.type === 'transport')!.perPersonTotal, null)
-  assert.equal(summary.categories.find((c) => c.type === 'activity')!.perPersonTotal, null)
-  const expectedTotal = 399_697 + 208_108.82 + 50_000 + 100_000 + 4250 + 1000
-  assert.equal(summary.total, expectedTotal)
-  const expectedPerPerson = 399_697 / 2 + 208_108.82 + 50_000 + 100_000 + 4250 + 1000
-  assert.equal(summary.totalPerPerson, expectedPerPerson)
-  // JPY has no minor unit to split further — largest-remainder gives Alice (first in the
-  // list) the odd yen, 199_849 rather than a plain 399_697/2 — same convention proven in
-  // computeTravelerBudgetSummary.test.ts's own rounding test.
-  const aliceShare = 199_849 + 208_108.82 + 50_000 + 100_000 + (4250 + 1000) / 2
-  assert.equal(travelerTotals.find((t) => t.travelerId === 'a')!.total, aliceShare)
+  const travelerTotals = computeTravelerBudgetSummary(reservations, summary.manualTotal, souvenirs, [alice, bob], 3, 'JPY')!
+  const aliceTotal = travelerTotals.find((t) => t.travelerId === 'a')!
+  const bobTotal = travelerTotals.find((t) => t.travelerId === 'b')!
+  assert.equal(aliceTotal.total, 244_680)
+  assert.equal(aliceTotal.paid, 159_000)
+  assert.equal(aliceTotal.remaining, 85_680)
+  assert.equal(bobTotal.total, 238_679)
+  assert.equal(bobTotal.paid, 150_000)
+  assert.equal(bobTotal.remaining, 88_679)
 
-  // New fields: with nothing ever marked paid, paidSoFar is 0 and remaining equals total.
-  assert.equal(summary.paidSoFar, 0)
-  assert.equal(summary.remainingToPay, summary.total)
-  assert.equal(summary.remainingPerPerson, summary.totalPerPerson)
+  // The invisible 3rd (unnamed) slot still holds a real share — computed by hand the
+  // same way, since computeTravelerBudgetSummary never returns a row for it. Folding it
+  // back in reproduces the group totals exactly (the reconciliation invariant the
+  // ticket asks to prove): visible + invisible = group, for total, paid, AND remaining.
+  const invisibleTotal = summary.total - aliceTotal.total - bobTotal.total
+  const invisiblePaid = summary.paidSoFar - aliceTotal.paid - bobTotal.paid
+  assert.equal(invisibleTotal, 235_679)
+  assert.equal(invisiblePaid, 150_000)
+  assert.equal(invisibleTotal - invisiblePaid, 85_679) // matches its own remaining share
+  assert.equal(aliceTotal.total + bobTotal.total + invisibleTotal, summary.total)
+  assert.equal(aliceTotal.paid + bobTotal.paid + invisiblePaid, summary.paidSoFar)
+  assert.equal(aliceTotal.remaining + bobTotal.remaining + (invisibleTotal - invisiblePaid), summary.remainingToPay)
 })
