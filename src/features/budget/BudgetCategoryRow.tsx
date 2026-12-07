@@ -5,11 +5,19 @@ import { logClientError } from '../../lib/logError'
 import { strings } from '../../lib/strings'
 import { showSavedToast } from '../../lib/toast'
 import type { BudgetCategory } from '../../types/budgetCategory'
+import { PerPersonCaption } from './PerPersonCaption'
+import { perPersonCaptionAmount } from './perPersonCaptionAmount'
 import type { BudgetCategoryInput } from './useTripBudgetCategories'
 
 interface BudgetCategoryRowProps {
   category: BudgetCategory
   currency: string
+  /** TABI-276: a manual category is "entered per person" (no price_basis of its own,
+   * CLAUDE.md decision) — its GROUP cost is amount × travelerCount, computed here for
+   * display only (computeBudgetSummary already folds the same figure into the group
+   * total via manualGroupCost; this just surfaces it per-row so every category card
+   * sums to the group total, matching Stay/Transport/Activity/Meal/Other). */
+  travelerCount: number
   onUpdate: (categoryId: string, patch: Partial<BudgetCategoryInput>) => Promise<unknown>
   onDelete: (categoryId: string) => Promise<void>
 }
@@ -18,7 +26,7 @@ interface BudgetCategoryRowProps {
  * Directly editable inline (TABI-57 / CLAUDE.md convention #14) — click the
  * label to edit in place, no separate detail screen for something this small.
  */
-export function BudgetCategoryRow({ category, currency, onUpdate, onDelete }: BudgetCategoryRowProps) {
+export function BudgetCategoryRow({ category, currency, travelerCount, onUpdate, onDelete }: BudgetCategoryRowProps) {
   const labelFieldId = useId()
   const amountFieldId = useId()
   const [editing, setEditing] = useState(false)
@@ -100,6 +108,10 @@ export function BudgetCategoryRow({ category, currency, onUpdate, onDelete }: Bu
     )
   }
 
+  // TABI-276: group cost = the entered (per-person) amount × travelerCount — at
+  // travelerCount=1 this is always the raw amount, so nothing changes there (req #2).
+  const groupCost = category.amount * travelerCount
+
   return (
     <li className="flex items-center gap-3 px-4 py-3">
       <button
@@ -110,7 +122,13 @@ export function BudgetCategoryRow({ category, currency, onUpdate, onDelete }: Bu
       >
         <p className="truncate text-sm font-medium text-slate-900">{category.label}</p>
       </button>
-      <p className="shrink-0 text-sm font-semibold text-slate-900">{formatCurrency(category.amount, currency)}</p>
+      <div className="shrink-0 text-right">
+        <p className="text-sm font-semibold text-slate-900">{formatCurrency(groupCost, currency)}</p>
+        <PerPersonCaption
+          amount={perPersonCaptionAmount(groupCost, travelerCount > 1 ? category.amount : null)}
+          currency={currency}
+        />
+      </div>
       {error && <p className="shrink-0 text-xs text-red-600">{error}</p>}
       <button
         type="button"

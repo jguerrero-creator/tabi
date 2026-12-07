@@ -5,15 +5,17 @@ import { activitySeed, mealSeed } from './support/reservationSeeds'
 const SCREENSHOT_DIR =
   '/private/tmp/claude-501/-Users-julianguerrero-Documents-Tabi/1f19d00b-b7c5-4b74-82a7-ce28878cda62/scratchpad/screenshots'
 
-// TABI-273 ("show '/person' on every category card where it applies"). Display-only —
-// computeBudgetSummary/computeTravelerBudgetSummary are untouched; this just adds the
-// shared "· ¥X/person" caption (via perPersonCaptionAmount, see its own unit test) to
-// the "Other" card and fixes a pre-existing display gap (an unpriced category with
-// total=0 used to still render "$0.00/person" once travelerCount > 1 — the caption now
-// requires a positive total everywhere). Souvenirs and manual categories are
-// deliberately excluded (see the task's own reasoning: souvenirs are assigned to
-// individuals, manual amounts already ARE the per-person figure) — this spec proves
-// Souvenirs specifically never shows one, with 1 or 2+ travelers.
+// TABI-273 ("show '/person' on every category card where it applies") + TABI-276
+// ("manual category cards must show the GROUP cost"). Display-only —
+// computeBudgetSummary/computeTravelerBudgetSummary are untouched; this adds the
+// shared "¥X/person" caption (via perPersonCaptionAmount, see its own unit test) to
+// the "Other" card and to manual categories (BudgetCategoryRow now shows amount ×
+// travelerCount as its main figure, the raw amount as the caption — TABI-276), and
+// fixes a pre-existing display gap (an unpriced category with total=0 used to still
+// render "$0.00/person" once travelerCount > 1 — the caption now requires a positive
+// total everywhere). Souvenirs is the ONE card still excluded on purpose: its amounts
+// are assigned to individual travelers, so an average would be misleading — this spec
+// proves Souvenirs specifically never shows one, with 1 or 2+ travelers.
 //
 // "Other" itself can't be exercised here — the reservations.type enum only has
 // stay/transport/activity/meal in production, so no DB row can ever land in that
@@ -104,6 +106,12 @@ test('every non-Souvenirs category card shows "/person" with 2+ travelers (inclu
       .from('souvenir_items')
       .insert({ trip_id: trip2x.id, label: `Souvenir ${runId}`, amount: 20 })
     if (souvenirError) throw souvenirError
+    // TABI-276: a manual category entered as 40 (per person) should show its card as
+    // 80 (group cost, ×2) with "$40.00/person" below — same rule as every other card.
+    const { error: manualError } = await client
+      .from('budget_categories')
+      .insert({ trip_id: trip2x.id, label: `Food ${runId}`, amount: 40 })
+    if (manualError) throw manualError
 
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto(`/trips/${trip2x.id}/budget`)
@@ -132,6 +140,13 @@ test('every non-Souvenirs category card shows "/person" with 2+ travelers (inclu
     // individual travelers, so an average would be misleading.
     await expect(souvenirsRow.getByText('$20.00')).toBeVisible()
     await expect(souvenirsRow.getByText('/person')).toHaveCount(0)
+
+    // TABI-276: the manual category row, scoped to the separate "Manual categories"
+    // section (not "By category") — group cost $80.00 (40×2), caption $40.00/person.
+    const manualSection = page.getByRole('list').nth(1)
+    const foodRow = manualSection.getByRole('listitem').filter({ hasText: 'Food' })
+    await expect(foodRow.getByText('$80.00')).toBeVisible()
+    await expect(foodRow.getByText('$40.00/person')).toBeVisible()
 
     await page.screenshot({ path: `${SCREENSHOT_DIR}/per-person-caption-1440.png`, fullPage: true })
     await page.setViewportSize({ width: 390, height: 844 })
@@ -188,6 +203,12 @@ test('every non-Souvenirs category card shows "/person" with 2+ travelers (inclu
       }),
     ])
     if (reservationsError) throw reservationsError
+    // TABI-276 req #2: a single traveler — group cost = the raw entered amount, no
+    // "/person" caption at all.
+    const { error: manualError } = await client
+      .from('budget_categories')
+      .insert({ trip_id: trip1x.id, label: `Solo food ${runId}`, amount: 40 })
+    if (manualError) throw manualError
 
     await page.goto(`/trips/${trip1x.id}/budget`)
     await expect(page.getByRole('heading', { name: 'Budget' })).toBeVisible()
@@ -200,6 +221,10 @@ test('every non-Souvenirs category card shows "/person" with 2+ travelers (inclu
     const soloActivityRow = soloCategoryList.getByRole('listitem').filter({ hasText: 'Activity' })
     await expect(soloStayRow.getByText('$150.00')).toBeVisible()
     await expect(soloStayRow.getByText('/person')).toHaveCount(0)
+    const soloManualSection = page.getByRole('list').nth(1)
+    const soloFoodRow = soloManualSection.getByRole('listitem').filter({ hasText: 'Solo food' })
+    await expect(soloFoodRow.getByText('$40.00')).toBeVisible()
+    await expect(soloFoodRow.getByText('/person')).toHaveCount(0)
     await expect(soloActivityRow.getByText('$30.00')).toBeVisible()
     await expect(soloActivityRow.getByText('/person')).toHaveCount(0)
   } finally {

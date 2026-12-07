@@ -355,3 +355,58 @@ test('TABI-270 N=3 scenario: unassigned pool of zero, a kept-but-unpaid to_book 
   assert.equal(aliceTotal.paid + bobTotal.paid + invisiblePaid, summary.paidSoFar)
   assert.equal(aliceTotal.remaining + bobTotal.remaining + (invisibleTotal - invisiblePaid), summary.remainingToPay)
 })
+
+// TABI-276 ("manual category cards must show the GROUP cost"). The Budget screen's "By
+// category" accordion shows one CARD per reservation category (Stay/Transport/
+// Activity/Meal), one for "Other" (a future type not in categoryOrder), one per manual
+// budget category, and one for Souvenirs. Every card's displayed figure must be a
+// GROUP cost (Stay/Transport/Activity/Meal/Other already are, straight from
+// computeBudgetSummary; Souvenirs' amount already is one, never multiplied; a manual
+// category's card computes amount × travelerCount itself, display-only — see
+// BudgetCategoryRow.tsx) so that summing every card reproduces the Group total exactly.
+// This is proven here against the raw summary data (no React involved, since the
+// manual-category rule is one multiplication) rather than hand-asserting one example,
+// so a future card that breaks the invariant fails loudly instead of silently drifting.
+test('TABI-276 invariant: with >= 2 travelers, summing every category CARD (Stay+Transport+Activity+Meal+Other+manual categories at their own group cost+Souvenirs) reproduces the Group total exactly', () => {
+  const reservations = [
+    makeReservation('stay', 100_000, 'JPY', { priceBasis: 'group' }),
+    makeReservation('transport', 50_000, 'JPY'),
+    makeReservation('activity', 10_000, 'JPY'),
+    makeReservation('meal', 5_000, 'JPY'),
+    makeReservation('excursion', 7_500, 'JPY'), // a hypothetical future type — lands in "Other"
+  ]
+  const manual = [makeManualCategory(100_000), makeManualCategory(20_000)]
+  const souvenirs = [makeSouvenir(4_000, false), makeSouvenir(1_000, true)]
+  const travelerCount = 2
+
+  const summary = computeBudgetSummary(reservations, manual, travelerCount, 'JPY', souvenirs)
+
+  // Each manual category's own CARD shows amount × travelerCount (BudgetCategoryRow's
+  // display rule, mirrored here as plain arithmetic — not re-importing React).
+  const manualCardTotal = manual.reduce((sum, category) => sum + category.amount * travelerCount, 0)
+  const cardSum =
+    summary.categories.reduce((sum, category) => sum + category.total, 0) +
+    summary.other.total +
+    manualCardTotal +
+    summary.souvenirs.total
+
+  assert.equal(cardSum, summary.total)
+})
+
+test('TABI-276 invariant still holds at a single traveler (manual card = the raw amount, no multiplication)', () => {
+  const reservations = [makeReservation('stay', 150, 'USD'), makeReservation('activity', 30, 'USD')]
+  const manual = [makeManualCategory(40)]
+  const souvenirs = [makeSouvenir(10, false)]
+  const travelerCount = 1
+
+  const summary = computeBudgetSummary(reservations, manual, travelerCount, 'USD', souvenirs)
+  const manualCardTotal = manual.reduce((sum, category) => sum + category.amount * travelerCount, 0)
+  assert.equal(manualCardTotal, 40) // unchanged from the raw entered amount
+  const cardSum =
+    summary.categories.reduce((sum, category) => sum + category.total, 0) +
+    summary.other.total +
+    manualCardTotal +
+    summary.souvenirs.total
+
+  assert.equal(cardSum, summary.total)
+})

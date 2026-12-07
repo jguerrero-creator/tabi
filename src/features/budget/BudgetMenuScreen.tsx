@@ -20,24 +20,12 @@ import { BudgetCategoryRow } from './BudgetCategoryRow'
 import { BudgetConverter } from './BudgetConverter'
 import { computeBudgetSummary } from './computeBudgetSummary'
 import { computeTravelerBudgetSummary } from './computeTravelerBudgetSummary'
+import { PerPersonCaption } from './PerPersonCaption'
 import { perPersonCaptionAmount } from './perPersonCaptionAmount'
 import { useTripBudgetCategories } from './useTripBudgetCategories'
 import type { ReservationType } from '../../types/reservation'
 
 type ExpandedCategory = ReservationType | 'souvenirs' | 'other'
-
-/**
- * TABI-273: the shared "¥X/person" caption — same format/style everywhere it appears.
- * Stacked on its own line below the total (same treatment as the "By traveler" rows'
- * own Paid/Remaining line), not appended inline — a long amount (large JPY-scale
- * totals, or any currency once cents are involved) inline with its own total could
- * force the row's label column to crush down to nothing, or overflow past the
- * chevron, at narrow widths. Stacking keeps each line short on its own.
- */
-function PerPersonCaption({ amount, currency }: { amount: number | null; currency: string }) {
-  if (amount == null) return null
-  return <p className="text-xs text-slate-500">{strings.budgetMenu.perPersonAmount(formatCurrency(amount, currency))}</p>
-}
 
 /** Step 6: generic placeholder for a reservation type Budget hasn't been updated for yet — see BudgetSummary.other. */
 function OtherCategoryIcon({ className }: { className: string }) {
@@ -470,6 +458,7 @@ export function BudgetMenuScreen() {
                     key={category.id}
                     category={category}
                     currency={currency}
+                    travelerCount={travelerCount}
                     onUpdate={updateCategory}
                     onDelete={deleteCategory}
                   />
