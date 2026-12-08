@@ -184,11 +184,14 @@ reset role;
 insert into supabase_migrations.schema_migrations (version, name, created_by)
 values ('20261208090000', 'switch_trip_policies_to_can_access_trip', 'manual-sql-editor');
 
-select coalesce(b.tbl, a.tbl) as tbl, b.cnt::text as before_count, a.cnt::text as after_count
-from real_before b full join real_after a using (tbl)
-union all
-select 'all_equal: ' || (select bool_and(b.cnt = a.cnt) from real_before b join real_after a using (tbl))::text,
-       null, null
-order by (tbl like 'all_equal%'), tbl;
+select tbl, before_count, after_count
+from (
+  select coalesce(b.tbl, a.tbl) as tbl, b.cnt::text as before_count, a.cnt::text as after_count, 0 as ord
+  from real_before b full join real_after a using (tbl)
+  union all
+  select 'all_equal: ' || (select bool_and(b.cnt = a.cnt) from real_before b join real_after a using (tbl))::text,
+         null, null, 1
+) ranked
+order by ord, tbl;
 
 rollback;
