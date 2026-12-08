@@ -7,6 +7,7 @@ import { strings } from '../../lib/strings'
 import { showSavedToast } from '../../lib/toast'
 import type { Trip } from '../../types/trip'
 import type { Enums } from '../../types/database.types'
+import { ShareSection } from './ShareSection'
 import { TripTravelersSection } from './TripTravelersSection'
 
 const DEFAULT_DAY_START_TIME = '08:00'
@@ -263,6 +264,8 @@ export function TripFormModal({ trip, onClose, onSubmit }: TripFormModalProps) {
       </div>
 
       {error && <p className="text-sm text-red-600">{error}</p>}
+
+      {isEditing && <ShareSection tripId={trip.id} />}
     </FormSheet>
   )
 }

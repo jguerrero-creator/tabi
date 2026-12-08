@@ -12,6 +12,17 @@ type CreateStep = 'details' | 'code' | 'password-retry' | 'success'
 
 interface AccountModalProps {
   onClose: () => void
+  /** Where a hard reload lands after a successful login or sign-out (see the
+   * comments at each call site for why those reload instead of just closing).
+   * Defaults to '/' for every existing caller; the /join screen (TABI shared-trips
+   * step c) passes '/join' so a mid-flow login/sign-out doesn't lose the pending
+   * invitation token. */
+  redirectTo?: string
+  /** Called right before the post-sign-out reload — /join uses this to clear its
+   * pending invitation token (TABI shared-trips step c): a token picked up by
+   * whoever signs in next, after someone else signed out of this exact flow, is
+   * not a case this screen should silently carry forward. */
+  onSignedOut?: () => void
 }
 
 // TABI-44: converts the current anonymous session into a real email/password
@@ -19,7 +30,7 @@ interface AccountModalProps {
 // auth.uid() never changes and every RLS-scoped row stays attached with no
 // migration. Password can only be set once the email is verified, hence the
 // 'details' -> 'code' -> password step machine rather than a single submit.
-export function AccountModal({ onClose }: AccountModalProps) {
+export function AccountModal({ onClose, redirectTo = '/', onSignedOut }: AccountModalProps) {
   const [mode, setMode] = useState<Mode>('loading')
   const [signedInEmail, setSignedInEmail] = useState<string | null>(null)
   const [createStep, setCreateStep] = useState<CreateStep>('details')
@@ -197,7 +208,7 @@ export function AccountModal({ onClose }: AccountModalProps) {
     // session was active, and nothing in the app listens for auth changes
     // (useTrips/useProfile both fetch once on mount) — a reload guarantees
     // every hook re-fetches under the new session.
-    window.location.href = '/'
+    window.location.href = redirectTo
   }
 
   async function handleForgotPassword() {
@@ -239,12 +250,13 @@ export function AccountModal({ onClose }: AccountModalProps) {
     // real account's user id and reappear on the next log-in. The app just
     // shouldn't be left fully unauthenticated, so re-establish an anonymous
     // session (same as a fresh first visit) before reloading.
+    onSignedOut?.()
     try {
       await ensureAnonSession()
     } catch (err) {
       logClientError('AccountModal.handleSignOut.ensureAnonSession', err)
     }
-    window.location.href = '/'
+    window.location.href = redirectTo
   }
 
   if (mode === 'loading') {

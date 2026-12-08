@@ -7,6 +7,7 @@ import { SavedToast } from './components/ui/SavedToast'
 import { ActivitiesMenuScreen } from './features/activities/ActivitiesMenuScreen'
 import { PasswordRecoveryModal } from './features/account/PasswordRecoveryModal'
 import { BudgetMenuScreen } from './features/budget/BudgetMenuScreen'
+import { JoinScreen } from './features/join/JoinScreen'
 import { PrivacyPolicyScreen } from './features/legal/PrivacyPolicyScreen'
 import { MealsMenuScreen } from './features/meals/MealsMenuScreen'
 import { ReservationDetailScreen } from './features/reservations/ReservationDetailScreen'
@@ -62,6 +63,7 @@ export function App() {
           <Route path="souvenirs" element={<SouvenirsRedirect />} />
         </Route>
         <Route path="/reservations/:reservationId" element={<ReservationDetailScreen />} />
+        <Route path="/join" element={<JoinScreen />} />
         <Route path="/privacy" element={<PrivacyPolicyScreen />} />
       </Routes>
       <ReportWidget />

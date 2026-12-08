@@ -12,6 +12,7 @@ import { strings } from '../../lib/strings'
 import { useProfile } from '../../lib/useProfile'
 import type { Trip } from '../../types/trip'
 import { TripFormModal } from './TripFormModal'
+import { useTripRole } from './useTripRole'
 import { useTrips } from './useTrips'
 
 export function TripsListScreen() {
@@ -172,39 +173,67 @@ function TripSection({
       <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">{title}</h2>
       <ul className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white lg:grid lg:grid-cols-3 lg:gap-4 lg:divide-y-0 lg:overflow-visible lg:rounded-none lg:border-0 lg:bg-transparent">
         {trips.map((trip) => (
-          <li
-            key={trip.id}
-            className="flex items-center lg:overflow-hidden lg:rounded-xl lg:border lg:border-slate-200 lg:bg-white"
-          >
-            <Link to={`/trips/${trip.id}`} className="block flex-1 px-4 py-3 hover:bg-slate-50">
-              <p className="text-sm font-medium text-slate-900">{trip.name}</p>
-              {trip.destinations.length > 0 && (
-                <p className="text-xs text-slate-500">
-                  {trip.destinations.map((code) => countryName(code) ?? code).join(', ')}
-                </p>
-              )}
-              <p className="text-xs text-slate-500">{formatDateRange(trip.start_date, trip.end_date)}</p>
-            </Link>
-            <button
-              type="button"
-              onClick={() => onEdit(trip)}
-              aria-label={strings.editTrip.editCta}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-600"
-            >
-              ✎
-            </button>
-            <button
-              type="button"
-              onClick={() => onDelete(trip)}
-              aria-label={strings.deleteTrip.deleteCta}
-              className="mr-2 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-red-600"
-            >
-              🗑
-            </button>
-          </li>
+          <TripListItem key={trip.id} trip={trip} onEdit={onEdit} onDelete={onDelete} />
         ))}
       </ul>
     </section>
+  )
+}
+
+// TABI shared-trips step (c): the delete button used to show on every trip with no
+// role check at all (an editor/viewer clicking it just got a silent RLS failure, per
+// the step (b) code audit) -- gated here via useTripRole(), the one place this check
+// lives now, same as ShareSection. "Shared with you" uses the same hook so the two
+// never drift out of sync with each other.
+function TripListItem({
+  trip,
+  onEdit,
+  onDelete,
+}: {
+  trip: Trip
+  onEdit: (trip: Trip) => void
+  onDelete: (trip: Trip) => void
+}) {
+  const { role } = useTripRole(trip.id)
+  const isOwner = role === 'owner'
+
+  return (
+    <li className="flex items-center lg:overflow-hidden lg:rounded-xl lg:border lg:border-slate-200 lg:bg-white">
+      <Link to={`/trips/${trip.id}`} className="block flex-1 px-4 py-3 hover:bg-slate-50">
+        <div className="flex items-center gap-2">
+          <p className="text-sm font-medium text-slate-900">{trip.name}</p>
+          {!isOwner && role !== null && (
+            <span className="rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-medium text-teal-700">
+              {strings.home.sharedWithYouBadge}
+            </span>
+          )}
+        </div>
+        {trip.destinations.length > 0 && (
+          <p className="text-xs text-slate-500">
+            {trip.destinations.map((code) => countryName(code) ?? code).join(', ')}
+          </p>
+        )}
+        <p className="text-xs text-slate-500">{formatDateRange(trip.start_date, trip.end_date)}</p>
+      </Link>
+      <button
+        type="button"
+        onClick={() => onEdit(trip)}
+        aria-label={strings.editTrip.editCta}
+        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+      >
+        ✎
+      </button>
+      {isOwner && (
+        <button
+          type="button"
+          onClick={() => onDelete(trip)}
+          aria-label={strings.deleteTrip.deleteCta}
+          className="mr-2 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-red-600"
+        >
+          🗑
+        </button>
+      )}
+    </li>
   )
 }
 
