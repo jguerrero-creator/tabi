@@ -21,6 +21,7 @@ export type Database = {
           endpoint: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           count?: number
           day?: string
@@ -44,6 +45,7 @@ export type Database = {
           trip_id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           created_at?: string
@@ -88,6 +90,7 @@ export type Database = {
           trip_id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           address?: string | null
           created_at?: string
@@ -142,7 +145,7 @@ export type Database = {
       pending_reservation_imports: {
         Row: {
           created_at: string
-          extracted: Json
+          extracted: NonNullable<Json>
           id: string
           outcome: string | null
           received_at: string
@@ -151,9 +154,10 @@ export type Database = {
           subject: string | null
           trip_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
-          extracted: Json
+          extracted: NonNullable<Json>
           id?: string
           outcome?: string | null
           received_at?: string
@@ -164,7 +168,7 @@ export type Database = {
         }
         Update: {
           created_at?: string
-          extracted?: Json
+          extracted?: NonNullable<Json>
           id?: string
           outcome?: string | null
           received_at?: string
@@ -190,6 +194,7 @@ export type Database = {
           plan: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id: string
@@ -213,6 +218,7 @@ export type Database = {
           trip_id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           date: string
@@ -290,6 +296,7 @@ export type Database = {
           type: Database["public"]["Enums"]["reservation_type"]
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           activity_subtype?:
             | Database["public"]["Enums"]["activity_subtype"]
@@ -412,6 +419,7 @@ export type Database = {
           trip_id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           amount?: number | null
           created_at?: string
@@ -458,6 +466,7 @@ export type Database = {
           endpoint: string
           trip_id: string
         }
+        ComputedFields: never
         Insert: {
           count?: number
           day?: string
@@ -494,6 +503,7 @@ export type Database = {
           trip_id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           address?: string | null
           city?: string | null
@@ -539,6 +549,7 @@ export type Database = {
           trip_id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           date: string
@@ -565,6 +576,54 @@ export type Database = {
           },
         ]
       }
+      trip_invitations: {
+        Row: {
+          created_at: string
+          created_by: string
+          expires_at: string
+          id: string
+          max_uses: number
+          revoked_at: string | null
+          role: string
+          token_hash: string
+          trip_id: string
+          use_count: number
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          created_by: string
+          expires_at: string
+          id?: string
+          max_uses?: number
+          revoked_at?: string | null
+          role: string
+          token_hash: string
+          trip_id: string
+          use_count?: number
+        }
+        Update: {
+          created_at?: string
+          created_by?: string
+          expires_at?: string
+          id?: string
+          max_uses?: number
+          revoked_at?: string | null
+          role?: string
+          token_hash?: string
+          trip_id?: string
+          use_count?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "trip_invitations_trip_id_fkey"
+            columns: ["trip_id"]
+            isOneToOne: false
+            referencedRelation: "trips"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       trip_leg_travel_modes: {
         Row: {
           computed_at: string | null
@@ -580,6 +639,7 @@ export type Database = {
           trip_id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           computed_at?: string | null
           created_at?: string
@@ -632,6 +692,36 @@ export type Database = {
           },
         ]
       }
+      trip_members: {
+        Row: {
+          created_at: string
+          role: string
+          trip_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          role: string
+          trip_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          role?: string
+          trip_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "trip_members_trip_id_fkey"
+            columns: ["trip_id"]
+            isOneToOne: false
+            referencedRelation: "trips"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       trip_travelers: {
         Row: {
           created_at: string
@@ -641,6 +731,7 @@ export type Database = {
           trip_id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -685,6 +776,7 @@ export type Database = {
           trip_type: Database["public"]["Enums"]["trip_type"] | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           currency: string
@@ -742,6 +834,7 @@ export type Database = {
           trip_id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           arrival_address?: string | null
           arrival_at: string
@@ -804,6 +897,34 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      accept_trip_invitation: {
+        Args: { p_token: string }
+        Returns: {
+          created_at: string
+          role: string
+          trip_id: string
+          user_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "trip_members"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      can_access_trip: {
+        Args: { p_min_role: string; p_trip_id: string }
+        Returns: boolean
+      }
+      create_trip_invitation: {
+        Args: {
+          p_expires_in?: string
+          p_max_uses?: number
+          p_role: string
+          p_trip_id: string
+        }
+        Returns: string
+      }
       increment_api_call_counter: {
         Args: { p_endpoint: string }
         Returns: number
