@@ -31,6 +31,10 @@ export function useTripTravelers(tripId: string, travelerCount: number, onTravel
       .from('trip_travelers')
       .select('*')
       .eq('trip_id', tripId)
+      // Packing's single "Packed" column (0 named travelers) hangs its checks off a
+      // lazily-created is_system row — never a "named traveler" to Budget or this
+      // hook's other callers, see 20261209090000_add_packing_list.sql.
+      .eq('is_system', false)
       .order('position', { ascending: true })
 
     if (fetchError) {

@@ -142,6 +142,79 @@ export type Database = {
           },
         ]
       }
+      packing_item_checks: {
+        Row: {
+          created_at: string
+          item_id: string
+          traveler_id: string
+          trip_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          item_id: string
+          traveler_id: string
+          trip_id: string
+        }
+        Update: {
+          created_at?: string
+          item_id?: string
+          traveler_id?: string
+          trip_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "packing_item_checks_item_fkey"
+            columns: ["trip_id", "item_id"]
+            isOneToOne: false
+            referencedRelation: "packing_items"
+            referencedColumns: ["trip_id", "id"]
+          },
+          {
+            foreignKeyName: "packing_item_checks_traveler_fkey"
+            columns: ["trip_id", "traveler_id"]
+            isOneToOne: false
+            referencedRelation: "trip_travelers"
+            referencedColumns: ["trip_id", "id"]
+          },
+        ]
+      }
+      packing_items: {
+        Row: {
+          created_at: string
+          id: string
+          label: string
+          note: string | null
+          trip_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          label: string
+          note?: string | null
+          trip_id: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          label?: string
+          note?: string | null
+          trip_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "packing_items_trip_id_fkey"
+            columns: ["trip_id"]
+            isOneToOne: false
+            referencedRelation: "trips"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       pending_reservation_imports: {
         Row: {
           created_at: string
@@ -726,6 +799,7 @@ export type Database = {
         Row: {
           created_at: string
           id: string
+          is_system: boolean
           name: string
           position: number
           trip_id: string
@@ -735,6 +809,7 @@ export type Database = {
         Insert: {
           created_at?: string
           id?: string
+          is_system?: boolean
           name: string
           position?: number
           trip_id: string
@@ -743,6 +818,7 @@ export type Database = {
         Update: {
           created_at?: string
           id?: string
+          is_system?: boolean
           name?: string
           position?: number
           trip_id?: string

@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react'
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { groupByDate, UNSCHEDULED_KEY } from '../../components/menu/groupByDate'
 import { MenuListRow } from '../../components/menu/MenuListRow'
 import { Spinner } from '../../components/ui/Spinner'
@@ -279,6 +279,22 @@ export function OverviewScreen() {
                 {strings.importPlan.triggerLabel}
               </button>
             </div>
+
+            {/* Packing has no dedicated bottom-nav/sidebar tab (would be a 7th tripNavTabs
+                entry on an already-crowded 320px row) — reached from here instead, full
+                width so it never competes for space with the action-button row above. */}
+            <Link
+              to={`/trips/${tripId}/packing`}
+              className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-medium text-slate-900 hover:bg-slate-50 lg:col-span-2"
+            >
+              <span className="flex items-center gap-2">
+                <PackingIcon className="h-5 w-5 text-teal-700" />
+                {strings.menus.packing}
+              </span>
+              <span aria-hidden="true" className="text-slate-400">
+                →
+              </span>
+            </Link>
 
             <div className="flex rounded-full border border-slate-200 bg-white p-1 lg:hidden">
               <button
@@ -612,4 +628,23 @@ function buildNeedsAttention(reservations: Reservation[], reminders: Reminder[])
     ...reminders.map((reminder): AttentionItem => ({ kind: 'reminder', sortKey: reminder.date, reminder })),
   ]
   return items.sort((a, b) => a.sortKey.localeCompare(b.sortKey))
+}
+
+function PackingIcon({ className }: { className: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.75}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <rect x="3" y="8" width="18" height="12" rx="2" />
+      <path d="M9 8V6a3 3 0 0 1 3-3h0a3 3 0 0 1 3 3v2" />
+      <path d="M3 13h18" />
+    </svg>
+  )
 }

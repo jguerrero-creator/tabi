@@ -10,6 +10,7 @@ import { BudgetMenuScreen } from './features/budget/BudgetMenuScreen'
 import { JoinScreen } from './features/join/JoinScreen'
 import { PrivacyPolicyScreen } from './features/legal/PrivacyPolicyScreen'
 import { MealsMenuScreen } from './features/meals/MealsMenuScreen'
+import { PackingMenuScreen } from './features/packing/PackingMenuScreen'
 import { ReservationDetailScreen } from './features/reservations/ReservationDetailScreen'
 import { StayMenuScreen } from './features/stay/StayMenuScreen'
 import { TransportMenuScreen } from './features/transport/TransportMenuScreen'
@@ -57,6 +58,7 @@ export function App() {
           <Route path="activities" element={<ActivitiesMenuScreen />} />
           <Route path="meals" element={<MealsMenuScreen />} />
           <Route path="budget" element={<BudgetMenuScreen />} />
+          <Route path="packing" element={<PackingMenuScreen />} />
           {/* Souvenirs merged into Budget as its own category — redirect old
               links/bookmarks there instead of 404ing (`replace` so Back
               doesn't bounce between the two routes). */}

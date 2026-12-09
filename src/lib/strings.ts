@@ -398,6 +398,7 @@ export const strings = {
     overview: 'Overview',
     budget: 'Budget',
     souvenirs: 'Souvenirs',
+    packing: 'Packing',
   },
   // Nav-tab wording for each reservation type — deliberately separate from `reservationType`
   // above: this is the plural tab label ("Activities"), that's the singular type name shown
@@ -623,6 +624,29 @@ export const strings = {
     // (the free-text "for whom") above, no auto-clearing either way.
     assignedToLabel: 'Counts in the budget of',
     assignedToNobody: 'Nobody (shared)',
+  },
+  packingMenu: {
+    loading: 'Loading packing list…',
+    errorLoading: 'Could not load this trip.',
+    emptyTitle: 'No items yet',
+    emptyBody: 'Add what you need to pack below — tick it off per traveler as you go.',
+    addPlaceholder: 'Add an item…',
+    itemColumnLabel: 'Item',
+    packedColumnLabel: 'Packed',
+    commentColumnLabel: 'Comment',
+    addCommentCta: 'Add comment',
+    commentPlaceholder: 'Add a comment…',
+    counterLabel: (packed: number, total: number) => `${packed}/${total}`,
+    toggleAria: (itemLabel: string, travelerLabel: string) => `Mark ${itemLabel} packed for ${travelerLabel}`,
+    renameAria: (itemLabel: string) => `Rename ${itemLabel}`,
+    deleteAria: (itemLabel: string) => `Delete ${itemLabel}`,
+    deleteConfirmTitle: 'Delete this item?',
+    deleteConfirmMessage: 'This removes it for every traveler. This can’t be undone.',
+    deleteConfirmCta: 'Delete',
+    cancel: 'Cancel',
+    save: 'Save',
+    errorGeneric: 'Could not save this item. Please try again.',
+    errorNoteTooLong: 'Comment must be 300 characters or fewer.',
   },
   addReservation: {
     title: 'Add Reservation',

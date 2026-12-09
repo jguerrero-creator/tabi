@@ -39,6 +39,7 @@ test('menus keeps only the type-agnostic nav destinations after the split', () =
     overview: 'Overview',
     budget: 'Budget',
     souvenirs: 'Souvenirs',
+    packing: 'Packing',
   })
 })
 
